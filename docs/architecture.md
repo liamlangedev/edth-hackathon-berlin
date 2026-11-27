@@ -16,7 +16,8 @@ Quelle und Begründungen: [plan.md](plan.md).
 ## 1. Firmware (`src/firmware/`)
 - **Stack:** PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (unterstützt CC1101, nRF24 sowie direkte CC1101-SPI-Registersteuerung für Fast-FHSS). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
 - **Logisches Paketformat (≤ 48 B über die Luft):**
-  - Übertragung (Outer Frame): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts | payload) | mic_tag (8–16 B)`.
+  - Übertragung (Outer Frame): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts = 11 B, payload ≤ 23 B) | mic_tag (8 B)`, zusammen höchstens 48 B.
+  - Verschlüsselung: AES-128-CCM, Nonce = `random_iv` + fester Auffüllwert auf 13 B.
   - Keine unverschlüsselten Header im Klartext (**Zero-Header Stealth**): Ein Knoten erkennt ein gültiges Team-Paket ausschließlich am gültigen Auth-Tag (`MIC`).
   - **Hop-by-Hop Re-Encryption:** Beim Weiterleiten dekrementiert das Relais `ttl`, würfelt einen **komplett neuen `random_iv`** und verschlüsselt das Paket neu. Dadurch sind eingehendes und ausgehendes Paket am Relais Bit für Bit unkorrelierbar.
 - **Nachrichtentypen (`typ`):**
@@ -24,7 +25,7 @@ Quelle und Begründungen: [plan.md](plan.md).
   - `TELEMETRY`: Position (komprimiertes GPS Lat/Lon), Höhe, Geschwindigkeit/Bewegungsstatus (aus Onboard-IMU `LSM6DS3`), Akku, letzter Hop-RSSI.
   - `TEXT_REQ`: Kurznachricht oder Status-Anfrage zwischen Teilnehmern.
   - `ACK`: Ende-zu-Ende-Empfangsbestätigung (inkl. Round-Trip-Latenzmessung).
-  - `HELLO`: Optionaler Diagnose-Beacon (RSSI/LQI an Nachbarn); im **Stealth-Modus deaktiviert (Zero-Beacon / 100 % Funkstille im Leerlauf)**.
+  - `HELLO`: optionaler Diagnose-Beacon (RSSI/LQI an Nachbarn); im **Stealth-Modus deaktiviert (Zero-Beacon / 100 % Funkstille im Leerlauf)**.
 - **Weiterleitung (Managed Flooding mit RSSI-Backoff):**
   - Ring-Cache der zuletzt gesehenen `(src, seq)` Paare gegen Duplikate, `TTL = 4`.
   - Zufallsverzögerung (Jitter) von `0` bis `25 ms`, gewichtet mit dem Empfangs-RSSI: Knoten mit **schwächerem RSSI** (also weiter entfernt vom Sender) warten kürzer und leiten zuerst weiter, um maximale Distanz pro Hop zu gewinnen.
@@ -36,9 +37,11 @@ Quelle und Begründungen: [plan.md](plan.md).
     2. Das 16-Bit Hardware-Sync-Word des CC1101 (`SYNC1`, `SYNC0`), sodass fremde Scanner/Flipper Zero nicht auf die Präambel triggern.
   - **PLL Pre-Calibration (`FSCAL` Caching):** Beim Booten kalibriert der CC1101 alle genutzten Hop-Kanäle einmal vor und speichert `FSCAL3..1` im RAM ($\rightarrow$ Kanalwechsel in `< 150 µs`).
   - **Piggyback-Zeitsynchronisation:** Jedes entschlüsselte Paket korrigiert über `sync_ts` den Quarz-Drift der Empfänger ohne eigene Sync-Baken.
+  - **Start-Synchronisation (offen):** Ohne Baken hört ein frisch gestarteter Knoten das Netz erst mit korrekter Uhr. Für die Demo wird die Zeit beim Booten per USB vom Laptop oder per GPS gesetzt.
+  - **Frequenzregeln:** Das Demo-Band 869,40–869,65 MHz ist nur 250 kHz breit (etwa 2 Kanäle bei 38,4 kbit/s). Details in [plan.md](plan.md), Zeile „Recht“.
 - **Whisper-BLE & Onboard-IMU (Sense-Boards):**
   - Auf den **XIAO nRF52840 Sense / MG24 Sense** liefert die integrierte IMU (`LSM6DS3`) automatisch den Bewegungszustand (*Ruhend, In Bewegung, Hohe Dynamik / Ballon-Neigung*).
-  - Für mobile Teilnehmer im Feld kann neben USB Web Serial eine **`-20 dBm` Whisper-BLE-Verbindung** (Reichweite ~1 m zum eigenen Handy, kein Advertising im verbundenen Zustand, Aufwecken per IMU-Double-Tap) genutzt werden.
+  - Für mobile Teilnehmer im Feld kann neben USB Web Serial eine **`-20 dBm` Whisper-BLE-Verbindung** (Reichweite wenige Meter zum eigenen Handy, kein Advertising im verbundenen Zustand, Aufwecken per IMU-Double-Tap) genutzt werden.
 
 ## 3. Einheitliches Hardware-Pinout (MCU ↔ CC1101 per SPI)
 | CC1101 Pin | XIAO (ESP32-S3 / C6 / nRF52840 / MG24) | Standard ESP32 DevKit | Funktion |

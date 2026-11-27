@@ -20,12 +20,12 @@ Das muss auch bei über 160 km/h funktionieren.
 | „Gestreute Wellen“ | Troposcatter braucht Sendeleistung im Kilowatt-Bereich und große Antennen, für billige Hardware geht das nicht. Wir lösen das Problem stattdessen mit Höhe: Ein Ballon schafft Sichtverbindung. Das sagen wir im Pitch offen. |
 | Ballon-Effekt | Funkhorizont ≈ 4,12·(√h_Ballon + √h_Drohne) km. Ein Ballon in 1 km Höhe kommt auf etwa 130 km, ein Wetterballon in 20 km Höhe auf etwa 580 km. Die tatsächliche Reichweite begrenzt das Linkbudget: Mit dem nackten CC1101 (+10 dBm) sind es realistisch zehn bis wenige zehn Kilometer, mit PA-Modul mehr. |
 | 160 km/h | Das sind 44 m/s. Der Doppler-Versatz liegt bei 868 MHz nur bei etwa 130 Hz und ist damit unkritisch. Das eigentliche Problem ist die Übergabe: Am Boden ist die Drohne in rund 45 s aus der Reichweite eines Knotens. Die Lösung ist geflutetes Mesh ohne festen Pfad, bei dem jeder Knoten in Reichweite weiterleitet. Der Ballon deckt die ganze Fläche ab. |
-| Latenz | 32–40 Byte brauchen bei 38,4 kbit/s etwa 10 ms Sendezeit (im 250-kBaud-Burst-Modus `< 1,5 ms`). Mit 3 Hops plus Zufallsverzögerung bleibt die Latenz unter 200 ms. Telemetrie geht mit 1 Hz (oder ereignisgesteuert über IMU) raus. |
+| Latenz | Ein Paket hat höchstens 48 B (siehe Paketformat), mit Präambel, Sync-Word, Länge und CRC rund 57 B auf der Luft. Das braucht bei 38,4 kbit/s etwa 12 ms Sendezeit (im 250-kBaud-Burst-Modus etwa 2 ms). Mit 3 Hops plus Zufallsverzögerung bleibt die Latenz unter 200 ms. Telemetrie geht mit 1 Hz (oder ereignisgesteuert über IMU) raus. |
 | Stealth & LPI/LPD (Tarnung gegen Peilung) | 1. **Zero-Beacon im Stealth-Betrieb:** Keine periodischen `HELLO`-Baken nötig, da Managed Flooding mit RSSI-Backoff ohne Routing-Tabellen auskommt (`HELLO` ist nur für Diagnose/Demo schaltbar).<br>2. **Rotierendes Hardware-Sync-Word (`SYNC1`/`SYNC0`):** Pro Zeitschlitz wird aus `HMAC(TeamKey, TimeSlot)` neben dem Kanal auch das 16-Bit CC1101-Sync-Word neu abgeleitet – fremde Scanner/Flipper triggern nicht auf unsere Pakete.<br>3. **Zero-Header & Hop-by-Hop Re-Encryption:** Auch die Header (`ver\|typ\|src\|dst\|seq\|ttl`) liegen im verschlüsselten Teil. Jedes Relais dekrementiert `ttl` und verschlüsselt das Paket mit einem **neuen zufälligen IV** neu, sodass Pakete über mehrere Hops hinweg nicht korrelierbar sind. |
 | Störfestigkeit (FHSS) | Kryptografisches Frequenzspringen (`HMAC-SHA256(TeamKey, TimeSlot)`) über die CC1101-Kanäle (`CHANNR`). Durch Vorab-Kalibrierung der PLL (`FSCAL`-Cache im RAM) dauert ein Kanalwechsel `< 150 µs`. Die Uhrzeit wird huckepack (Piggyback-Timestamp) in jedem gültigen Datenpaket nachsynchronisiert. |
-| Sicherheit | AES-128-CCM / ChaCha20-Poly1305 mit vorab verteiltem Schlüssel (mbedTLS auf dem ESP32) inklusive Header-Verschlüsselung, Sequenzzähler gegen Replay und Hardware Data-Whitening am CC1101. |
-| Recht (Demo in DE) | Sendebetrieb nur in 869,40–869,65 MHz mit maximal 500 mW ERP und 10 % Duty-Cycle. Der CC1101 liegt bei maximal etwa +12 dBm und bleibt damit sicher darunter. Ballon-Tests nur gefesselt und niedrig, die Regeln der Luftaufsicht beachten. |
-| Rolle der Hardware & Sense-Boards | **ESP32 (S3/C6) + CC1101** bilden die Standard-Relais. **XIAO nRF52840 Sense & MG24 Sense** bringen eine **Onboard-6-Achsen-IMU (`LSM6DS3`)** mit (automatische Bewegungserkennung am Knoten / Wind-&-Lagestabilität am Ballon) und erlauben per **`-20 dBm` Whisper-BLE (~1 m Reichweite, 0 Advertising im Connected-State, IMU-Double-Tap zum Reconnect)** eine unsichtbare Smartphone-Anbindung (WebBluetooth, inkl. Handy-GPS) neben USB Web Serial. |
+| Sicherheit | **AES-128-CCM** mit vorab verteiltem Schlüssel (mbedTLS auf dem ESP32, Hardware-AES auf nRF52840/MG24) inklusive Header-Verschlüsselung, Sequenzzähler gegen Replay und Hardware Data-Whitening am CC1101. Die CCM-Nonce (13 B) entsteht aus `random_iv` (6 B) plus festem Auffüllwert. Bei 6 B Zufall drohen Nonce-Kollisionen erst nach Millionen Paketen, für den Hackathon reicht das. ChaCha20-Poly1305 nur als Alternative, falls CCM auf einem Board Probleme macht. |
+| Recht (Demo in DE) | Sendebetrieb nur in 869,40–869,65 MHz mit maximal 500 mW ERP und 10 % Duty-Cycle. Der CC1101 liegt bei maximal etwa +12 dBm und bleibt damit sicher darunter. Ballon-Tests nur gefesselt und niedrig, die Regeln der Luftaufsicht beachten. **Achtung, Konflikt mit FHSS:** Das Teilband ist nur 250 kHz breit. Darin passen bei 38,4 kbit/s GFSK nur etwa 2 Kanäle, und der 250-kBaud-Burst passt gar nicht hinein. Für die Demo deshalb FHSS nur über diese 2 Kanäle oder mit gedrosselter Leistung in anderen SRD-Teilbändern (dort gelten 25 mW und 0,1–1 % Duty-Cycle). Die genauen Grenzen vor dem Außentest in der Allgemeinzuteilung der BNetzA prüfen. |
+| Rolle der Hardware & Sense-Boards | **ESP32 (S3/C6) + CC1101** bilden die Standard-Relais. **XIAO nRF52840 Sense & MG24 Sense** bringen eine **Onboard-6-Achsen-IMU (`LSM6DS3`)** mit (automatische Bewegungserkennung am Knoten / Wind-&-Lagestabilität am Ballon) und erlauben per **`-20 dBm` Whisper-BLE (wenige Meter Reichweite, je nach Umgebung, 0 Advertising im Connected-State, IMU-Double-Tap zum Reconnect)** eine unsichtbare Smartphone-Anbindung (WebBluetooth, inkl. Handy-GPS) neben USB Web Serial. |
 
 Nicht Teil des Projekts: Nutzlast, Zielerfassung, Wirkmittel. Das Projekt ist reine Kommunikationsinfrastruktur.
 
@@ -38,7 +38,7 @@ Nicht Teil des Projekts: Nutzlast, Zielerfassung, Wirkmittel. Das Projekt ist re
                                   [Drohnen-/Mobil-Knoten MCU+CC1101+IMU/GPS]
 ```
 - **Firmware** (`src/firmware/`): PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (unterstützt CC1101 und nRF24 sowie CC1101-Registerzugriff für Fast-FHSS & rotierendes Sync-Word). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
-  - Paketformat (Zero-Header Stealth): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts | payload ≤ 40 B) | MIC`. Bei jedem Hop wird `ttl` dekrementiert und das Paket mit neuem `random_iv` neu verschlüsselt (Hop-by-Hop Re-Encryption).
+  - Paketformat (Zero-Header Stealth, höchstens 48 B): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts = 11 B, payload ≤ 23 B) | MIC (8 B)`. Telemetrie (Lat/Lon, Höhe, Tempo, IMU-Status, Akku, RSSI) passt in etwa 14 B. Bei jedem Hop wird `ttl` dekrementiert und das Paket mit neuem `random_iv` neu verschlüsselt (Hop-by-Hop Re-Encryption).
   - Typen: `WAYPOINT`, `TELEMETRY` (Position, Höhe, Geschwindigkeit/IMU-Status, Akku), `TEXT_REQ` (Anfragen/Kurznachrichten), `ACK`, `HELLO` (RSSI/LQI an Nachbarn – im Stealth-Modus deaktiviert / Zero-Beacon).
   - Weiterleitung als Managed Flooding: Cache der zuletzt gesehenen `(src, seq)`, TTL 4, Zufallsverzögerung von 0 bis 25 ms (RSSI-gewichtet: Knoten mit schwächerem RSSI leiten zuerst weiter, um maximale Distanz pro Hop zu überbrücken).
 - **Dashboard** (`src/dashboard/`): eine einzelne HTML-Seite für Chrome, die über die **Web Serial API** (USB) oder **WebBluetooth API** (`-20 dBm` Whisper-BLE) direkt mit der Bodenstation spricht. Es gibt kein Backend, die Seite läuft offline.
@@ -46,6 +46,22 @@ Nicht Teil des Projekts: Nutzlast, Zielerfassung, Wirkmittel. Das Projekt ist re
   - Schalter „Starlink AUS“ (in der Demo simuliert) und „Stealth Mode (Zero-Beacon + FHSS)“.
   - Wegpunkt, Status-Anfrage oder Nachricht per Klick senden.
 - **Reichweiten-Rechner** (`src/sim/coverage.py`, läuft unter Python 3.9): Funkhorizont und Linkbudget für Ballonhöhen. Daraus entsteht die Grafik für den Pitch, wie viele Ballons pro 100 km Frontlinie nötig sind.
+
+## Prioritäten (was in zwei Tagen realistisch ist)
+Der Stealth-Teil ist umfangreich. Damit die Demo sicher steht, gilt folgende Reihenfolge:
+
+| Stufe | Inhalt |
+|---|---|
+| **Muss** (Demo hängt davon ab) | CC1101-Ping-Pong, Paketformat, Managed Flooding über 3 Hops, AES-128-CCM, Dashboard mit Web Serial, Ballon-Relais, Selbstheilung |
+| **Soll** (wenig Aufwand, starkes Pitch-Argument) | Zero-Header, Hop-by-Hop Re-Encryption, Zero-Beacon (`HELLO` abschaltbar), rotierendes Sync-Word |
+| **Kann** (falls Zeit, sonst Ausblick im Pitch) | Fast-FHSS mit `FSCAL`-Cache, Whisper-BLE mit IMU-Double-Tap, 2,4-GHz-Fallback, Reichweiten-Rechner-Feinschliff |
+
+Im Pitch nur als „läuft“ zeigen, was in der Demo wirklich läuft. Alles andere heißt „Ausblick“.
+
+## Offene Punkte
+- **Zeit-Synchronisation beim Start:** Sync-Word und Kanal hängen vom Zeitschlitz ab, Baken gibt es im Stealth-Modus nicht. Ein frisch gestarteter Knoten hört das Netz also erst, wenn seine Uhr stimmt. Vorschlag für die Demo: Die Uhrzeit beim Booten per USB vom Laptop (oder per GPS) setzen. Zeitschlitz etwa 1 s mit Schutzabstand, weil der Quarz um etwa 20 ppm driftet.
+- **Rollen** A/B/C den drei Leuten zuordnen und in der README-Teamtabelle eintragen.
+- **Frequenzplan** für FHSS im Rahmen der Frequenzregeln festlegen (siehe Zeile „Recht“).
 
 ## Rollen (3 Personen)
 | Wer | Verantwortlich |
@@ -58,8 +74,8 @@ Die Zuordnung zu den GitHub-Namen (janburhoffAI, liamlangedev, vvg101928) legt d
 
 ## Zeitplan
 **Schritt 0 – heute Abend (≈1 h)**
-1. Den alten Plan einfügen und hier einarbeiten. Die Ballon-Ebene ergänzt ihn, der Rest bleibt, wenn er nicht widerspricht.
-2. Den Plan als `docs/plan.md` ins Repo legen, dazu Challenge und Lösung in der `README.md` ausfüllen und `docs/architecture.md` anlegen. Alles auf Branch `docs/plan`, PR auf `main`, mergen, pushen.
+1. ~~Den alten Plan einfügen und hier einarbeiten.~~ Erledigt (Valentins Stealth-Mesh-Plan und die Ballon-Ebene sind zusammengeführt, Widersprüche bereinigt).
+2. ~~Den Plan als `docs/plan.md` ins Repo legen, README ausfüllen, `docs/architecture.md` anlegen, PR auf `main`.~~ Erledigt mit PR #1.
 3. Fehlende Teile bestellen oder besorgen: SMA-Antennen für 868 MHz (oder Draht nach λ/4), Powerbanks, Helium-Ballon mit Schnur, optional ein GPS-Modul (NEO-6M).
 
 **Tag 1 – Funk steht**
