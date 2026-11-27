@@ -17,8 +17,8 @@ _What we build, for whom, and why it matters, in three sentences or fewer._
 | Name | Role | GitHub |
 |------|------|--------|
 | Jan Burhoff | | [@janburhoffAI](https://github.com/janburhoffAI) |
-| | | |
-| | | |
+| | | [@liamlangedev](https://github.com/liamlangedev) |
+| | | [@vvg101928](https://github.com/vvg101928) |
 
 ## 🗂️ Repository Layout
 
