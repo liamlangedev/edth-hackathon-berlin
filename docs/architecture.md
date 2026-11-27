@@ -39,6 +39,14 @@ Quelle und Begründungen: [plan.md](plan.md).
   - **Piggyback-Zeitsynchronisation:** Jedes entschlüsselte Paket korrigiert über `sync_ts` den Quarz-Drift der Empfänger ohne eigene Sync-Baken.
   - **Start-Synchronisation (offen):** Ohne Baken hört ein frisch gestarteter Knoten das Netz erst mit korrekter Uhr. Für die Demo wird die Zeit beim Booten per USB vom Laptop oder per GPS gesetzt.
   - **Frequenzregeln:** Das Demo-Band 869,40–869,65 MHz ist nur 250 kHz breit (etwa 2 Kanäle bei 38,4 kbit/s). Details in [plan.md](plan.md), Zeile „Recht“.
+- **Abwehr nach Jammer-Typ & 3-Stufen-Eskalation gegen Breitband-Jammer:**
+  - **Spot-Jammer (feste Frequenz):** wird durch FHSS übersprungen.
+  - **Reaktiver Follower-Jammer:** kurze Paketdauer (2–12 ms) und Zero-Beacon verhindern rechtzeitiges Einschwingen auf den aktiven Hop.
+  - **Protokoll-/Spoofing-/Replay-Jammer:** fremde Pakete scheitern bereits im CC1101-Demodulator am rotierenden 16-Bit `SYNC1`/`SYNC0`-Wort (kein Interrupt an der MCU) bzw. am `AES-128-CCM` Auth-Tag (`MIC`) und werden niemals ins Mesh geflutet.
+  - **Breitband-Barrage-Jammer (Erkennung über CC1101 `RSSI`-Rauschflur / CCA):**
+    1. **Stufe 1 – Schmalband-Filter-Zoom (CC1101):** Umschalten auf 1,2 kbit/s GFSK mit `MDMCFG4.CHANBW = 58 kHz` (statt 200–540 kHz). Filtert > 90 % der Breitband-Rauschleistung physikalisch weg und bringt ~18 dB Link-Budget.
+    2. **Stufe 2 – Cross-Band Escape:** Parallel- oder Ausweich-Hop über das Onboard-2,4-GHz-Radio der MCU (802.15.4 DSSS / BLE Coded PHY / Wi-Fi LR) bzw. 433 MHz aus der lokalen Störzone heraus.
+    3. **Stufe 3 – Spatial Routing über Ballon-Relais:** Fällt ein Bodenrelais im Nahfeld eines Boden-Jammers ($1/r^4$-Dämpfung) aus, heilt das Managed Flooding den Pfad automatisch über benachbarte Knoten oder steil nach oben über das Ballon-Relais.
 - **Whisper-BLE & Onboard-IMU (Sense-Boards):**
   - Auf den **XIAO nRF52840 Sense / MG24 Sense** liefert die integrierte IMU (`LSM6DS3`) automatisch den Bewegungszustand (*Ruhend, In Bewegung, Hohe Dynamik / Ballon-Neigung*).
   - Für mobile Teilnehmer im Feld kann neben USB Web Serial eine **`-20 dBm` Whisper-BLE-Verbindung** (Reichweite wenige Meter zum eigenen Handy, kein Advertising im verbundenen Zustand, Aufwecken per IMU-Double-Tap) genutzt werden.
