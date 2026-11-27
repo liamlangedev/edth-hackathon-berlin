@@ -53,6 +53,10 @@ cd edth-hackathon-berlin
 | Day 2 | Polish, demo, pitch |
 | Final | Submission & presentation |
 
+
+
+hakimfaniri
+
 ## 📄 License
 
 Private. All rights reserved by the team until we decide otherwise.
