@@ -2,15 +2,17 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
-<!-- One sentence on what we build goes here once the challenge is clear. -->
+Billiges Funk-Mesh unter 1 GHz (Boden- und Ballon-Knoten) als Datenrelais für Drohnen, wenn Starlink ausfällt.
 
 ## 🎯 Challenge
 
-_To be filled in at kickoff: which track / challenge, the problem statement, and what the judges look for._
+Drohnen in der Ukraine verlieren ihre Datenverbindung, wenn Starlink ausfällt oder gestört wird. Gesucht ist eine billige, robuste Ersatzverbindung, auch bei über 160 km/h.
 
 ## 💡 Our Solution
 
-_What we build, for whom, and why it matters, in three sentences or fewer._
+Knoten aus ESP32 und CC1101 (868 MHz, unter 15 € pro Stück) bilden ein selbstheilendes Mesh am Boden. Ballon-Relais schaffen Sichtverbindung über große Flächen. Darüber gehen Wegpunkte zur Drohne und Telemetrie zurück, verschlüsselt und mit einer Latenz unter 200 ms.
+
+Plan: [docs/plan.md](docs/plan.md) · Architektur: [docs/architecture.md](docs/architecture.md)
 
 ## 👥 Team
 
