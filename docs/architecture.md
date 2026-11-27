@@ -3,19 +3,61 @@
 Quelle und Begründungen: [plan.md](plan.md).
 
 ```
-[Laptop-Dashboard] --USB/Web Serial-- [Bodenstation ESP32+CC1101]
-                                         ~~ 868 MHz Mesh ~~
-             [Bodenrelais 1] ~~ [Bodenrelais 2] ~~ [Ballon-Relais (hoch)]
-                                         ~~
-                                  [Drohnen-Knoten ESP32+CC1101+GPS-Sim]
+[Laptop / Handy Dashboard]
+   │  (USB Web Serial ODER -20 dBm Whisper-BLE ~1 m)
+   ▼
+[Bodenstation: ESP32 / XIAO + CC1101]
+   ~~ 868 MHz Stealth Mesh (FHSS + Rotierendes Sync-Word + Hop Re-Encryption) ~~
+   ~~ (Optionaler 2,4 GHz DSSS / Coded PHY Fallback bei Sub-GHz Jamming)      ~~
+   ├──► [Bodenrelais 1] ──► [Bodenrelais 2] ──┐
+   └──► [Ballon-Relais (hoch, LOS + IMU)] ────┼──► [Drohnen-/Mobil-Knoten (MCU + CC1101 + IMU/GPS)]
 ```
-- **Firmware** (`src/firmware/`): PlatformIO mit Arduino-ESP32 und **RadioLib** (unterstützt CC1101 und nRF24). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
-  - Paketformat: `ver | typ | src | dst | seq | ttl | payload ≤ 40 B | MIC`.
-  - Typen: `WAYPOINT`, `TELEMETRY` (Position, Höhe, Geschwindigkeit, Akku), `ACK`, `HELLO` (RSSI/LQI an Nachbarn).
-  - Weiterleitung als Managed Flooding: Cache der zuletzt gesehenen (src, seq), TTL 4, Zufallsverzögerung von 0 bis 20 ms. Knoten mit schwachem RSSI warten länger, damit weiter entfernte Knoten zuerst weiterleiten.
-- **Dashboard** (`src/dashboard/`): eine einzelne HTML-Seite für Chrome, die über die Web Serial API direkt mit der Bodenstation spricht. Es gibt kein Backend, die Seite läuft offline.
-  - Karte mit Knoten, aktivem Pfad, RSSI, Latenz und Paketverlust.
-  - Schalter „Starlink AUS“ (in der Demo simuliert).
-  - Wegpunkt per Klick senden.
-- **Reichweiten-Rechner** (`src/sim/coverage.py`, läuft unter Python 3.9): Funkhorizont und Linkbudget für Ballonhöhen. Daraus entsteht die Grafik für den Pitch, wie viele Ballons pro 100 km Frontlinie nötig sind.
+
+## 1. Firmware (`src/firmware/`)
+- **Stack:** PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (unterstützt CC1101, nRF24 sowie direkte CC1101-SPI-Registersteuerung für Fast-FHSS). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
+- **Logisches Paketformat (≤ 48 B über die Luft):**
+  - Übertragung (Outer Frame): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts | payload) | mic_tag (8–16 B)`.
+  - Keine unverschlüsselten Header im Klartext (**Zero-Header Stealth**): Ein Knoten erkennt ein gültiges Team-Paket ausschließlich am gültigen Auth-Tag (`MIC`).
+  - **Hop-by-Hop Re-Encryption:** Beim Weiterleiten dekrementiert das Relais `ttl`, würfelt einen **komplett neuen `random_iv`** und verschlüsselt das Paket neu. Dadurch sind eingehendes und ausgehendes Paket am Relais Bit für Bit unkorrelierbar.
+- **Nachrichtentypen (`typ`):**
+  - `WAYPOINT`: Zielkoordinaten / Kommando / Taktische Anfrage an Knoten oder Drohne.
+  - `TELEMETRY`: Position (komprimiertes GPS Lat/Lon), Höhe, Geschwindigkeit/Bewegungsstatus (aus Onboard-IMU `LSM6DS3`), Akku, letzter Hop-RSSI.
+  - `TEXT_REQ`: Kurznachricht oder Status-Anfrage zwischen Teilnehmern.
+  - `ACK`: Ende-zu-Ende-Empfangsbestätigung (inkl. Round-Trip-Latenzmessung).
+  - `HELLO`: Optionaler Diagnose-Beacon (RSSI/LQI an Nachbarn); im **Stealth-Modus deaktiviert (Zero-Beacon / 100 % Funkstille im Leerlauf)**.
+- **Weiterleitung (Managed Flooding mit RSSI-Backoff):**
+  - Ring-Cache der zuletzt gesehenen `(src, seq)` Paare gegen Duplikate, `TTL = 4`.
+  - Zufallsverzögerung (Jitter) von `0` bis `25 ms`, gewichtet mit dem Empfangs-RSSI: Knoten mit **schwächerem RSSI** (also weiter entfernt vom Sender) warten kürzer und leiten zuerst weiter, um maximale Distanz pro Hop zu gewinnen.
+
+## 2. Stealth & Anti-Jamming Engine (CC1101 + Dual-Band)
+- **Kryptografisches Fast-FHSS & Rotierendes Sync-Word:**
+  - Aus `HMAC-SHA256(TeamKey, TimeSlot)` werden synchron für jeden Zeitschlitz abgeleitet:
+    1. Der aktuelle Kanal (`CHANNR` im 868-MHz- bzw. 433-MHz-Band).
+    2. Das 16-Bit Hardware-Sync-Word des CC1101 (`SYNC1`, `SYNC0`), sodass fremde Scanner/Flipper Zero nicht auf die Präambel triggern.
+  - **PLL Pre-Calibration (`FSCAL` Caching):** Beim Booten kalibriert der CC1101 alle genutzten Hop-Kanäle einmal vor und speichert `FSCAL3..1` im RAM ($\rightarrow$ Kanalwechsel in `< 150 µs`).
+  - **Piggyback-Zeitsynchronisation:** Jedes entschlüsselte Paket korrigiert über `sync_ts` den Quarz-Drift der Empfänger ohne eigene Sync-Baken.
+- **Whisper-BLE & Onboard-IMU (Sense-Boards):**
+  - Auf den **XIAO nRF52840 Sense / MG24 Sense** liefert die integrierte IMU (`LSM6DS3`) automatisch den Bewegungszustand (*Ruhend, In Bewegung, Hohe Dynamik / Ballon-Neigung*).
+  - Für mobile Teilnehmer im Feld kann neben USB Web Serial eine **`-20 dBm` Whisper-BLE-Verbindung** (Reichweite ~1 m zum eigenen Handy, kein Advertising im verbundenen Zustand, Aufwecken per IMU-Double-Tap) genutzt werden.
+
+## 3. Einheitliches Hardware-Pinout (MCU ↔ CC1101 per SPI)
+| CC1101 Pin | XIAO (ESP32-S3 / C6 / nRF52840 / MG24) | Standard ESP32 DevKit | Funktion |
+| :--- | :--- | :--- | :--- |
+| **VCC** | `3V3` | `3V3` | 3,3 V Versorgung (niemals 5 V!) |
+| **GND** | `GND` | `GND` | Masse |
+| **SCK** | `D8` (`SCK`) | `GPIO 18` | SPI Clock |
+| **MISO** | `D9` (`MISO`) | `GPIO 19` | SPI MISO |
+| **MOSI** | `D10` (`MOSI`) | `GPIO 23` | SPI MOSI |
+| **CSN (SS)** | `D7` | `GPIO 5` | SPI Chip Select |
+| **GDO0** | `D2` | `GPIO 4` | Paket-Interrupt (TX/RX Sync-Word Trigger) |
+
+## 4. Dashboard (`src/dashboard/`)
+- Eine einzelne HTML-Seite für Chrome, die über die **Web Serial API** (Laptop per USB) oder **WebBluetooth API** (Smartphone per `-20 dBm` Whisper-BLE) direkt mit dem lokalen Knoten spricht. Kein Backend, 100 % offline-fähig.
+- Karte mit allen Knoten, Bewegungs-/IMU-Status, aktivem Multi-Hop-Pfad (inkl. Ballon-Relais), RSSI, Round-Trip-Latenz und Paketverlust.
+- Schalter **„Starlink AUS“** (in der Demo simuliert) sowie **„Stealth Mode (Zero-Beacon + FHSS)“**.
+- Wegpunkt, Status-Anfrage oder Kurznachricht per Klick senden (mit Live-ACK `✓✓`).
+
+## 5. Reichweiten-Rechner (`src/sim/coverage.py`, Python 3.9+)
+- Berechnet Funkhorizont und Linkbudget (FSPL + Fading-Reserve für 868 MHz CC1101) für Boden- und Ballonhöhen.
+- Erzeugt die Pitch-Grafik: Abdeckung pro Knoten und benötigte Ballon-Relais pro 100 km Frontlinie.
 

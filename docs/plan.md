@@ -8,42 +8,43 @@ Unsere Lösung ist ein Mesh-Netz aus sehr billigen Funkknoten unter 1 GHz. Die K
 Das muss auch bei über 160 km/h funktionieren.
 - **Ergebnis (Jan):** eine echte Hardware-Demo mit Pitch.
 - **Kernnutzen (Jan):** ein Datenrelais. Ortung gehört nur in den Ausblick.
-- **Hardware vorhanden:** mehrere ESP32, nRF24L01, nRF52840 und CC1101.
-- **Alter Plan:** Ein Teammitglied fügt ihn noch ein. Er wird in diesen Plan eingearbeitet. Die Ballon-Ebene kommt neu dazu (siehe Schritt 0).
+- **Hardware vorhanden:** mehrere ESP32 (inkl. XIAO ESP32-S3, ESP32-C6), XIAO nRF52840 Sense, XIAO MG24 Sense, nRF24L01 und CC1101 (Sub-GHz).
+- **Stealth-Mesh-Plan (Valentin) + Ballon-Ebene (Jan):** Beide Pläne sind hier zusammengeführt. Die Boden- und Ballon-Relais nutzen die LPI/LPD-Tarnmechanismen (Zero-Beacon im Stealth-Modus, Hop-by-Hop Re-Encryption, rotierendes CC1101-Sync-Word, FHSS, Dual-Band-Fallback und Whisper-BLE/IMU auf den Sense-Boards).
 - **Repo:** `~/edth-hackathon-berlin` (github.com/janburhoffAI/edth-hackathon-berlin). Bisher steht dort nur das leere Gerüst aus `src/`, `docs/`, `demo/` und `data/`. Es gilt die Regel aus CONTRIBUTING.md: Arbeit auf Branch, Übernahme per PR.
 
 ## Technische Eckpunkte (Pitch-fest)
 | Frage | Antwort |
 |---|---|
-| Funk | CC1101 im SRD-Band 868 MHz. 433 MHz bleibt als Ausweichband. Modulation GFSK mit 38,4 kbit/s für Telemetrie, 1,2 kbit/s im Reichweitenmodus. |
-| Warum unter 1 GHz | Weniger Dämpfung durch Vegetation und Gelände als bei 2,4 GHz. Die Bauteile kosten wenige Euro. Ein Knoten aus ESP32, CC1101 und Akku kostet unter 15 €. |
+| Funk (Dual-Band) | Primär **CC1101 im SRD-Band 868 MHz** (433 MHz als Sub-GHz-Ausweichband). Modulation GFSK mit 38,4 kbit/s für Telemetrie (bzw. bis 250 kBaud MSK für `< 1,5 ms` Stealth-Micro-Bursts), 1,2 kbit/s im Reichweitenmodus. Sekundär **2,4 GHz Fallback** (802.15.4 DSSS / BLE Coded PHY / Wi-Fi LR) direkt über die XIAO-MCUs, falls Sub-GHz breitbandig gestört wird. |
+| Warum unter 1 GHz | Weniger Dämpfung durch Vegetation, Gebäude und Gelände als bei 2,4 GHz. Die Bauteile kosten wenige Euro. Ein Knoten aus MCU, CC1101 und Akku kostet unter 15 €. |
 | „Gestreute Wellen“ | Troposcatter braucht Sendeleistung im Kilowatt-Bereich und große Antennen, für billige Hardware geht das nicht. Wir lösen das Problem stattdessen mit Höhe: Ein Ballon schafft Sichtverbindung. Das sagen wir im Pitch offen. |
 | Ballon-Effekt | Funkhorizont ≈ 4,12·(√h_Ballon + √h_Drohne) km. Ein Ballon in 1 km Höhe kommt auf etwa 130 km, ein Wetterballon in 20 km Höhe auf etwa 580 km. Die tatsächliche Reichweite begrenzt das Linkbudget: Mit dem nackten CC1101 (+10 dBm) sind es realistisch zehn bis wenige zehn Kilometer, mit PA-Modul mehr. |
 | 160 km/h | Das sind 44 m/s. Der Doppler-Versatz liegt bei 868 MHz nur bei etwa 130 Hz und ist damit unkritisch. Das eigentliche Problem ist die Übergabe: Am Boden ist die Drohne in rund 45 s aus der Reichweite eines Knotens. Die Lösung ist geflutetes Mesh ohne festen Pfad, bei dem jeder Knoten in Reichweite weiterleitet. Der Ballon deckt die ganze Fläche ab. |
-| Latenz | 32 Byte brauchen bei 38,4 kbit/s etwa 10 ms Sendezeit. Mit 3 Hops plus Zufallsverzögerung bleibt die Latenz unter 200 ms. Telemetrie geht mit 1 Hz raus. |
-| Störfestigkeit | Einfaches Frequenzspringen über 8 bis 16 Kanäle mit gemeinsamem Schlüssel und Zeitschlitz. Die Störfestigkeit kommt zusätzlich aus der Mesh-Redundanz. |
-| Sicherheit | AES-128-CCM mit vorab verteiltem Schlüssel (mbedTLS auf dem ESP32) und Sequenzzähler gegen Replay. |
+| Latenz | 32–40 Byte brauchen bei 38,4 kbit/s etwa 10 ms Sendezeit (im 250-kBaud-Burst-Modus `< 1,5 ms`). Mit 3 Hops plus Zufallsverzögerung bleibt die Latenz unter 200 ms. Telemetrie geht mit 1 Hz (oder ereignisgesteuert über IMU) raus. |
+| Stealth & LPI/LPD (Tarnung gegen Peilung) | 1. **Zero-Beacon im Stealth-Betrieb:** Keine periodischen `HELLO`-Baken nötig, da Managed Flooding mit RSSI-Backoff ohne Routing-Tabellen auskommt (`HELLO` ist nur für Diagnose/Demo schaltbar).<br>2. **Rotierendes Hardware-Sync-Word (`SYNC1`/`SYNC0`):** Pro Zeitschlitz wird aus `HMAC(TeamKey, TimeSlot)` neben dem Kanal auch das 16-Bit CC1101-Sync-Word neu abgeleitet – fremde Scanner/Flipper triggern nicht auf unsere Pakete.<br>3. **Zero-Header & Hop-by-Hop Re-Encryption:** Auch die Header (`ver\|typ\|src\|dst\|seq\|ttl`) liegen im verschlüsselten Teil. Jedes Relais dekrementiert `ttl` und verschlüsselt das Paket mit einem **neuen zufälligen IV** neu, sodass Pakete über mehrere Hops hinweg nicht korrelierbar sind. |
+| Störfestigkeit (FHSS) | Kryptografisches Frequenzspringen (`HMAC-SHA256(TeamKey, TimeSlot)`) über die CC1101-Kanäle (`CHANNR`). Durch Vorab-Kalibrierung der PLL (`FSCAL`-Cache im RAM) dauert ein Kanalwechsel `< 150 µs`. Die Uhrzeit wird huckepack (Piggyback-Timestamp) in jedem gültigen Datenpaket nachsynchronisiert. |
+| Sicherheit | AES-128-CCM / ChaCha20-Poly1305 mit vorab verteiltem Schlüssel (mbedTLS auf dem ESP32) inklusive Header-Verschlüsselung, Sequenzzähler gegen Replay und Hardware Data-Whitening am CC1101. |
 | Recht (Demo in DE) | Sendebetrieb nur in 869,40–869,65 MHz mit maximal 500 mW ERP und 10 % Duty-Cycle. Der CC1101 liegt bei maximal etwa +12 dBm und bleibt damit sicher darunter. Ballon-Tests nur gefesselt und niedrig, die Regeln der Luftaufsicht beachten. |
-| Rolle der Restteile | Der nRF52840 schickt per BLE Daten ans Handy und dient als stromsparender Ballon-Controller (optional). Der nRF24 ist nur Reserve und wird für die Demo nicht gebraucht. |
+| Rolle der Hardware & Sense-Boards | **ESP32 (S3/C6) + CC1101** bilden die Standard-Relais. **XIAO nRF52840 Sense & MG24 Sense** bringen eine **Onboard-6-Achsen-IMU (`LSM6DS3`)** mit (automatische Bewegungserkennung am Knoten / Wind-&-Lagestabilität am Ballon) und erlauben per **`-20 dBm` Whisper-BLE (~1 m Reichweite, 0 Advertising im Connected-State, IMU-Double-Tap zum Reconnect)** eine unsichtbare Smartphone-Anbindung (WebBluetooth, inkl. Handy-GPS) neben USB Web Serial. |
 
 Nicht Teil des Projekts: Nutzlast, Zielerfassung, Wirkmittel. Das Projekt ist reine Kommunikationsinfrastruktur.
 
 ## Architektur
 ```
-[Laptop-Dashboard] --USB/Web Serial-- [Bodenstation ESP32+CC1101]
-                                         ~~ 868 MHz Mesh ~~
-             [Bodenrelais 1] ~~ [Bodenrelais 2] ~~ [Ballon-Relais (hoch)]
+[Laptop / Handy Dashboard] --USB Web Serial / -20 dBm Whisper-BLE-- [Bodenstation MCU+CC1101]
+                                         ~~ 868 MHz Stealth Mesh (FHSS + Sync-Rotation) ~~
+             [Bodenrelais 1] ~~ [Bodenrelais 2] ~~ [Ballon-Relais (hoch, LOS + IMU)]
                                          ~~
-                                  [Drohnen-Knoten ESP32+CC1101+GPS-Sim]
+                                  [Drohnen-/Mobil-Knoten MCU+CC1101+IMU/GPS]
 ```
-- **Firmware** (`src/firmware/`): PlatformIO mit Arduino-ESP32 und **RadioLib** (unterstützt CC1101 und nRF24). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
-  - Paketformat: `ver | typ | src | dst | seq | ttl | payload ≤ 40 B | MIC`.
-  - Typen: `WAYPOINT`, `TELEMETRY` (Position, Höhe, Geschwindigkeit, Akku), `ACK`, `HELLO` (RSSI/LQI an Nachbarn).
-  - Weiterleitung als Managed Flooding: Cache der zuletzt gesehenen (src, seq), TTL 4, Zufallsverzögerung von 0 bis 20 ms. Knoten mit schwachem RSSI warten länger, damit weiter entfernte Knoten zuerst weiterleiten.
-- **Dashboard** (`src/dashboard/`): eine einzelne HTML-Seite für Chrome, die über die Web Serial API direkt mit der Bodenstation spricht. Es gibt kein Backend, die Seite läuft offline.
-  - Karte mit Knoten, aktivem Pfad, RSSI, Latenz und Paketverlust.
-  - Schalter „Starlink AUS“ (in der Demo simuliert).
-  - Wegpunkt per Klick senden.
+- **Firmware** (`src/firmware/`): PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (unterstützt CC1101 und nRF24 sowie CC1101-Registerzugriff für Fast-FHSS & rotierendes Sync-Word). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
+  - Paketformat (Zero-Header Stealth): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts | payload ≤ 40 B) | MIC`. Bei jedem Hop wird `ttl` dekrementiert und das Paket mit neuem `random_iv` neu verschlüsselt (Hop-by-Hop Re-Encryption).
+  - Typen: `WAYPOINT`, `TELEMETRY` (Position, Höhe, Geschwindigkeit/IMU-Status, Akku), `TEXT_REQ` (Anfragen/Kurznachrichten), `ACK`, `HELLO` (RSSI/LQI an Nachbarn – im Stealth-Modus deaktiviert / Zero-Beacon).
+  - Weiterleitung als Managed Flooding: Cache der zuletzt gesehenen `(src, seq)`, TTL 4, Zufallsverzögerung von 0 bis 25 ms (RSSI-gewichtet: Knoten mit schwächerem RSSI leiten zuerst weiter, um maximale Distanz pro Hop zu überbrücken).
+- **Dashboard** (`src/dashboard/`): eine einzelne HTML-Seite für Chrome, die über die **Web Serial API** (USB) oder **WebBluetooth API** (`-20 dBm` Whisper-BLE) direkt mit der Bodenstation spricht. Es gibt kein Backend, die Seite läuft offline.
+  - Karte mit Knoten, IMU-/Bewegungsstatus, aktivem Pfad, RSSI, Latenz und Paketverlust.
+  - Schalter „Starlink AUS“ (in der Demo simuliert) und „Stealth Mode (Zero-Beacon + FHSS)“.
+  - Wegpunkt, Status-Anfrage oder Nachricht per Klick senden.
 - **Reichweiten-Rechner** (`src/sim/coverage.py`, läuft unter Python 3.9): Funkhorizont und Linkbudget für Ballonhöhen. Daraus entsteht die Grafik für den Pitch, wie viele Ballons pro 100 km Frontlinie nötig sind.
 
 ## Rollen (3 Personen)

@@ -10,7 +10,7 @@ Drohnen in der Ukraine verlieren ihre Datenverbindung, wenn Starlink ausfällt o
 
 ## 💡 Our Solution
 
-Knoten aus ESP32 und CC1101 (868 MHz, unter 15 € pro Stück) bilden ein selbstheilendes Mesh am Boden. Ballon-Relais schaffen Sichtverbindung über große Flächen. Darüber gehen Wegpunkte zur Drohne und Telemetrie zurück, verschlüsselt und mit einer Latenz unter 200 ms.
+Knoten aus ESP32 / XIAO (S3, C6, MG24, nRF52840) und CC1101 (868 MHz, unter 15 € pro Stück) bilden ein selbstheilendes **Stealth-Mesh** am Boden, ergänzt durch Ballon-Relais für weite Sichtverbindungen. Darüber laufen Wegpunkte, Standort, Status und Nachrichten mit einer Latenz unter 200 ms – geschützt gegen Funkaufklärung (LPI/LPD) durch Hop-by-Hop Re-Encryption, rotierende Hardware-Sync-Words, Frequenzspringen (FHSS) und Dual-Band-Fallback (Sub-GHz + 2,4 GHz DSSS).
 
 Plan: [docs/plan.md](docs/plan.md) · Architektur: [docs/architecture.md](docs/architecture.md)
 
@@ -20,7 +20,7 @@ Plan: [docs/plan.md](docs/plan.md) · Architektur: [docs/architecture.md](docs/a
 |------|------|--------|
 | Jan Burhoff | | [@janburhoffAI](https://github.com/janburhoffAI) |
 | | | [@liamlangedev](https://github.com/liamlangedev) |
-| | | [@vvg101928](https://github.com/vvg101928) |
+| Valentin Glatzel | | [@vvg101928](https://github.com/vvg101928) |
 
 ## 🗂️ Repository Layout
 
