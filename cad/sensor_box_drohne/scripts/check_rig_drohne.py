@@ -4,7 +4,9 @@ from trimesh.transformations import rotation_matrix as RMx
 exec(open('build_box_drohne.py').read().split('outer = rrect')[0].split('from lib import *')[1])
 g = json.load(open('out/rig.json')); BAYS = [tuple(b) for b in g['BAYS']]; XB, YT, S = g['XB'], g['YT'], g['S']
 Ld = lambda n: trimesh.load(f'out/{n}.stl')
-mod, arm0, sv, br = (Ld(n) for n in ('rig_01_modul_2er', 'rig_02_doppelarm', 'ref_servo_rig', 'rig_03_bruecke_4er'))
+mod0, arm0, sv, br, wg = (Ld(n) for n in ('rig_01_modul_2er', 'rig_02_doppelarm', 'ref_servo_rig', 'rig_03_bruecke_4er', 'rig_04_servo_wiege'))
+print('Wiege vs Servo (Ziel 0):', round(I(wg, sv).volume, 2), '| Wiege vs Platte (nur Stifte, Ziel 0):', round(I(wg, mod0).volume, 2), '| Arm vs Wiege 0..120:', round(max(I(m_, wg).volume for m_ in [trimesh.load('out/rig_02_doppelarm.stl')]), 2))
+mod = U([mod0, wg])
 bp = ['box_01_unterteil', 'box_02_deckel', 'box_03_t_lasche', 'box_04_schirmbecher', 'box_05_becher_klappe', 'ref_cc1101_e07', 'ref_ky009_led', 'ref_esp32', 'ref_lipo_1s_1200mAh']
 box_ = U([Ld(n) for n in bp]); tab = Ld('box_03_t_lasche')
 def tr(m, bay):
@@ -32,7 +34,7 @@ def release(bi, armpose):
     def pose(th, s):
         m = box_.copy(); R = RMx(math.radians(th), ax, A)
         if (R @ np.r_[P, 1])[2] > P[2]: R = RMx(math.radians(-th), ax, A)
-        m.apply_transform(R); m.apply_translation((0, s, -s)); return tr(m, BAYS[bi])
+        m.apply_transform(R); m.apply_translation((0, s, -s * math.tan(math.radians(55)))); return tr(m, BAYS[bi])
     worst, path = 0, []
     for th in np.arange(0, 10.01, 1.0):
         for s in np.arange(0, 4.01, 0.25):
@@ -59,5 +61,5 @@ for k, v in r.items(): print(f'{k}: {v if isinstance(v, str) else round(float(v)
 pla = lambda n: Ld(n).volume / 1000 * 1.24 * 0.75
 bx = sum(pla(n) for n in ['box_01_unterteil', 'box_02_deckel', 'box_04_schirmbecher', 'box_05_becher_klappe', 'box_03_t_lasche'])
 el = {'ESP32': 10, 'CC1101': 4, 'Draht': 1, 'KY-038': 3, 'KY-009': 2, 'LiPo 1S 1200': 22, 'Wandler': 2, 'Kabel': 6, 'Schirm': 5}
-bm = bx + sum(el.values()); m2 = pla('rig_01_modul_2er') + pla('rig_02_doppelarm') + 9
+bm = bx + sum(el.values()); m2 = pla('rig_01_modul_2er') + pla('rig_04_servo_wiege') + pla('rig_02_doppelarm') + 9
 print(f'Box {bm:.0f} g | Modul inkl. Servo {m2:.0f} g | Bruecke {pla("rig_03_bruecke_4er"):.0f} g | 2 Boxen {2*bm+m2+5:.0f} g | 4 Boxen {4*bm+2*m2+pla("rig_03_bruecke_4er")+10:.0f} g')

@@ -5,8 +5,8 @@ Die Box enthält nur noch Elektronik + eine **T-Lasche**, die von innen durch de
 
 | Druckdatei (MK4S, 0,6er Düse, schnell) | Inhalt | Zeit / Filament |
 |---|---|---|
-| gcode/MK4S_06_2_Boxen.bgcode | 2 komplette Boxen (Unterteil, Deckel, Schirmbecher, Klappe, T-Lasche) | 3 h 20 min, 133 g |
-| gcode/MK4S_06_Rig_Modul_2_Arme.bgcode | 1 Rig-Modul (für 2 Boxen) + 2 Doppel-Arme (einer Ersatz) | 1 h 20 min, 49 g |
+| gcode/MK4S_06_2_Boxen.bgcode | 2 komplette Boxen (Unterteil, Deckel, Schirmbecher, Klappe, T-Lasche) | 3 h 22 min, 133 g |
+| gcode/MK4S_06_Rig_Modul_2_Arme.bgcode | 1 Rig-Modul + Servo-Wiege + 2 Doppel-Arme (einer Ersatz) | 1 h 30 min, 53 g |
 | gcode/MK4S_06_Bruecke_4er.bgcode | Brücke, nur für 4 Boxen | 40 min, 29 g |
 
 - **2 Boxen:** 1 Platte Boxen + 1 Platte Modul → ca. 270 g flugfertig, 1 Servo.
@@ -31,3 +31,11 @@ SG90 an einen freien Servo-/PWM-Ausgang der Drohne (ArduPilot/iNav: Servo-Ausgan
 
 ## Einhängen
 Servo auf 120° → Box mit der Vorderseite zuerst unter die Haken schieben → Rückseite hochschwenken, bis die T-Lasche im Rig steckt → zweite Box genauso → Servo auf ZU.
+
+## Druckbar ohne Stützen
+Alle Teile sind so ausgerichtet und geformt, dass keine Stützen nötig sind (euer Profil: Stützen aus):
+- Überhänge mindestens 55° steil (oberes Crate-Band, Becherrand, Antennen-Clips, LED-Stützen, Einhängeleisten + Rig-Rampen).
+- Übrig bleiben nur kurze Brücken: Oberkanten der Wandfenster (11 mm), LED-Fenster (6 mm), LED-Schiene (13,5 mm), Boden der Servo-Wiege (13 mm) – die druckt PLA frei.
+- Geprüft: Slice mit Auto-Stützen ergibt bei Deckel, Becher, Klappe, Rig-Modul, Arm, Wiege und Brücke **0 g Stützen**; beim Unterteil nur unter den genannten Brücken.
+- Servo-Wiege ist ein eigenes Teil (aufrecht gedruckt): 4 Stifte in die Rig-Platte + je ein Kabelbinder durch Platte und Säule.
+- Der Schirmbecher-Boden liegt flach auf dem Bett (Verstärkung jetzt innen).

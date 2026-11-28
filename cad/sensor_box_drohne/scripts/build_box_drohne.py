@@ -116,10 +116,11 @@ feat.append(U([box(WALL - 0.1, WALL + 5.0, 54.0, 60.0, 21.0, 22.6), box(WALL + 4
 LED_Y = (12.2, 30.7); LED_Z = (13.2, 28.2); LED_C = (21.45, 20.7)
 feat += [box(WALL - 0.1, 3.6, 12.0, 30.5, 12.6, 14.2), box(3.6, 5.4, 11.0, 30.5, 12.6, 13.2), box(5.4, 6.4, 12.0, 27.5, 12.6, 15.5),
          D(box(WALL - 0.1, 6.4, 9.5, 12.0, 12.6, 28.5), [box(3.6, 5.4, 11.0, 12.1, 13.1, 29)])]
+feat += [hull([(x, y, z) for y in ya for (x, z) in ((WALL - 0.1, 6.0), (WALL - 0.1, 12.7), (6.4, 12.7))]) for ya in ((9.5, 12.5), (26.0, 27.5))]   # 45-Grad-Stuetzen
 def vclip(cx, zc):                                                                   # senkrechter Clip an der Vorderwand
     yw = WALL
-    c = box(cx - 2.0, cx + 2.0, yw - 0.1, yw + 3.4, zc - 1.5, zc + 1.5)
-    return D(c, [box(cx - 0.6, cx + 0.6, yw + 1.4, yw + 2.8, zc - 2, zc + 2), box(cx - 0.45, cx + 0.45, yw + 2.7, yw + 3.5, zc - 2, zc + 2)])
+    c = hull([(x, y, z) for x in (cx - 2.0, cx + 2.0) for (y, z) in ((yw - 0.1, zc - 1.5 - 5.0), (yw - 0.1, zc + 1.5), (yw + 3.4, zc + 1.5), (yw + 3.4, zc - 1.5))])   # unten 45 Grad
+    return D(c, [box(cx - 0.6, cx + 0.6, yw + 1.4, yw + 2.8, zc - 6, zc + 2), box(cx - 0.45, cx + 0.45, yw + 2.7, yw + 3.5, zc - 6, zc + 2)])
 ANT_X = (8.0, 98.5)
 feat += [vclip(ANT_X[1], z) for z in (19.0, 25.0)]
 # ---- Army-Crate-Panzerung: Eckschutz ueber volle Hoehe, Baender oben/unten, senkrechte Rippen
@@ -132,7 +133,7 @@ def corner_guard(cx, cy, sx, sy):
     return U([ext(g.difference(outer.buffer(-0.05)), 0, ZT), ext(g.difference(outer.buffer(0.2, 16)), ZT - 0.01, H)])
 CRATE = [corner_guard(0, 0, -1, -1), corner_guard(L, 0, 1, -1), corner_guard(0, W, -1, 1), corner_guard(L, W, 1, 1)]
 ring = outer.buffer(CR_R, 16, join_style=2).difference(outer.buffer(-0.05))
-CRATE += [ext(ring, 0, 4.0), ext(ring, ZT - 3.4, ZT)]
+CRATE += [ext(ring, 0, 4.0), ext(ring, ZT - 3.4, ZT)] + [ext(outer.buffer(CR_R * (k + 1) / 8, 16, join_style=2).difference(outer.buffer(-0.05)), ZT - 3.4 - 2.2 + 2.2 * k / 8 - 0.01, ZT - 3.4 - 2.2 + 2.2 * (k + 1) / 8 + 0.01) for k in range(8)]   # 45-Grad-Schraege unter dem oberen Band
 for x in (15.0, 46.5, 72.0):                                               # Laengswaende (zwischen den Rastfenstern)
     for y0, y1 in ((-CR_R, 0.05), (W - 0.05, W + CR_R)): CRATE.append(box(x - 1.5, x + 1.5, y0, y1, 0, ZT))
 for y in (22.0, 45.0): CRATE.append(box(L - 0.05, L + CR_R, y - 1.5, y + 1.5, 0, ZT))   # rechte Wand
@@ -140,9 +141,10 @@ feat += CRATE
 # ---- Einhaengeleisten (gegenueber dem Servo-Splint): Keil, oben buendig, Unterseite 45 Grad
 HK_Z0 = ZT - 5.2                                   # Unterkante der Schraege an der Wand (27,6)
 HK_U = 3.0                                         # Ueberstand nach aussen
+HK_T = math.tan(math.radians(55))                  # Unterseite 55 Grad (druckbar, rutscht gut)
 HOOKS = [('vorne', 17.0, 26.0), ('vorne', 77.0, 88.0)]
 def ledge(side, a0, a1):
-    prof = [(-0.05, HK_Z0), (HK_U, HK_Z0 + HK_U), (HK_U, ZT), (-0.05, ZT)]          # (u nach aussen, z)
+    prof = [(-0.05, HK_Z0), (HK_U, HK_Z0 + HK_U * HK_T), (HK_U, ZT), (-0.05, ZT)]   # (u nach aussen, z)
     if side == 'vorne': pts = [(x, -u, z) for x in (a0, a1) for (u, z) in prof]
     else:               pts = [(-u, y, z) for y in (a0, a1) for (u, z) in prof]
     return hull(pts)
@@ -157,6 +159,8 @@ SNAP_X = (33.0, 60.0)
 Z_C = ZT - 4.2                                                                       # Rastkante
 for xs in SNAP_X:                                                                    # Rastfenster durch die Wand
     cut += [box(xs - 5.5, xs + 5.5, -3, WALL + 0.01, ZT - 6.6, Z_C), box(xs - 5.5, xs + 5.5, W - WALL - 0.01, W + 3, ZT - 6.6, Z_C)]
+for (_, a0, a1) in HOOKS:                                                             # Band-Schraege unter den Einhaengeleisten wegnehmen
+    cut.append(hull([(x, -u, z) for x in (a0 - 0.01, a1 + 0.01) for (u, z) in ((0.02, 22.0), (1.7, 22.0), (1.7, HK_Z0 + 1.7 * HK_T - 0.02), (0.02, HK_Z0 + 0.02 * HK_T - 0.02))]))
 base = D(base, cut)
 
 # ---------------- Deckel
@@ -193,17 +197,17 @@ for i in range(-1, 2):
 lid = D(lid, lcut)
 TK = 1.6                                                                            # Klappendicke
 cup = U([ext(P_out.buffer(-0.12, 16), Z_FL - 1.6, H), ext(P_out.buffer(2.0, 16), ZT - 1.2, ZT - 0.02)] +
-          [ext(P_out.buffer(2.0 * (k + 1) / 6, 16), ZT - 1.2 - 2.0 + 2.0 * k / 6 - 0.01, ZT - 1.2 - 2.0 + 2.0 * (k + 1) / 6 + 0.01) for k in range(6)])   # 45-Grad-Stuetzschraege
+          [ext(P_out.buffer(2.0 * (k + 1) / 9, 16), ZT - 1.2 - 3.0 + 3.0 * k / 9 - 0.01, ZT - 1.2 - 3.0 + 3.0 * (k + 1) / 9 + 0.01) for k in range(9)])   # 45-Grad-Stuetzschraege
 cup = D(cup, [ext(P_in, Z_FL, H + 1), ext(P_reb, H - TK, H + 1)] +
              [box(POCKET[0] + 7, POCKET[2] - 7, y0, y1, H - TK + 0.5, H - TK + 1.1) for y0, y1 in ((POCKET[1] - 1.5, POCKET[1] - 0.9), (POCKET[3] + 0.9, POCKET[3] + 1.5))] +
              [cylz(1.5, Z_FL - 4, Z_FL + 0.5, cx=CHUTE[0] + dx, cy=CHUTE[1], sec=20) for dx in (-3.5, 3.5)])
-cup = U([cup, D(box(CHUTE[0] - 7, CHUTE[0] + 7, CHUTE[1] - 4, CHUTE[1] + 4, Z_FL - 3.2, Z_FL - 1.55),
-                [cylz(1.5, Z_FL - 4, Z_FL, cx=CHUTE[0] + dx, cy=CHUTE[1], sec=20) for dx in (-3.5, 3.5)])])
+cup = U([cup, D(box(CHUTE[0] - 7, CHUTE[0] + 7, CHUTE[1] - 4, CHUTE[1] + 4, Z_FL - 0.01, Z_FL + 1.6),
+                [cylz(1.5, Z_FL - 4, Z_FL + 2, cx=CHUTE[0] + dx, cy=CHUTE[1], sec=20) for dx in (-3.5, 3.5)])])      # Verstaerkung innen
 
 # ---------------- T-Lasche (steckt von innen durch den Deckel; Auge oben fuer den Bogen-Splint im Rig)
 Z_P0_RIG = H + PAD_RIG
 Z_SPL_RIG = Z_P0_RIG - 0.6
-Z_FIN_RIG = (Z_SPL_RIG - 3.7, Z_SPL_RIG - 0.7)
+Z_FIN_RIG = (Z_SPL_RIG - 3.6, Z_SPL_RIG - 0.6)
 FT = math.degrees(5.5 / R_T)
 stem = ext(sector(R_T - 3.15, R_T + 3.15, A_T - TW, A_T + TW, c=S_RIG), ZT - 0.01, Z_P0_RIG - 0.3)
 foot = ext(sector(R_T - 2.2, R_T + 3.15, A_T - FT, A_T + FT, c=S_RIG), ZT - 2.0, ZT)
