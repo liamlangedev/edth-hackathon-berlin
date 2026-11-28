@@ -17,6 +17,7 @@ Eine Box-Version für 2 oder 4 Boxen. Gedruckt mit euren schnellen Einstellungen
 - **Deckel-Rastung:** 4 federnde **Schnapphaken**, die in Fenster in der Wand einrasten (vorher kleine Noppen). Öffnen: Haken durch die Fenster mit einem Schraubendreher eindrücken.
 - **Antennenwand:** außen 2,5 mm Verstärkung → 4,7 mm. Nur noch nötig, wenn ihr doch eine externe SMA-Antenne nehmt. Achtung: die SMA-Buchse muss dann lang genug sein (Gewinde ≥ 7 mm).
 - **Antenne innen (Kupferdraht):** ca. 16,5–17 cm Draht (λ/4 für 433 MHz) direkt am Antennenpad des CC1101 anlöten. Verlauf in Clips: am Boden nach hinten → hintere linke Ecke hoch → am Deckel entlang der Rückkante → hintere rechte Ecke runter. Nicht aufwickeln! Erst ca. 17 cm lassen, bei Bedarf kürzen.
+- **Auslöser verstärkt:** Bogen-Splint 3 × 3 mm statt 2 × 2 mm, Speiche ebenfalls 3 mm, Deckel-Ösen, Deckelschlitz und Rig-Lasche entsprechend größer.
 - **Servokabel:** Kabeltunnel unter beiden Servo-Stützen, Rahmen an beiden Servo-Enden offen, 2 zusätzliche Kabelbinder-Ösen neben dem Servo.
 - **Kontroll-LED (KY-009):** wieder drin, **senkrecht an der linken Seitenwand** in einer Schiene (von oben einschieben, Bauteilseite zur Wand), leuchtet durch ein Seitenfenster.
 

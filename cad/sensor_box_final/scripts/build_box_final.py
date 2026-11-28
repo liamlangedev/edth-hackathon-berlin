@@ -24,6 +24,8 @@ A_LINE = 70.0                                 # Leine laeuft zwischen den Oesen 
 FINGER = (45.0, 105.0)                         # Bogen-Splint im geschlossenen Zustand
 OPEN_DEG = 60.0                               # Drehung zum Ausloesen
 Z_ARM = (Z_SPLINE_TOP - 2.7, Z_SPLINE_TOP - 0.7)
+Z_FIN = (Z_SPLINE_TOP - 3.7, Z_SPLINE_TOP - 0.7)       # Splint 3 mm hoch
+FW = 1.5                                               # halbe Splintbreite (3 mm)
 
 def rrect(x0, y0, x1, y1, r): return sbox(x0 + r, y0 + r, x1 - r, y1 - r).buffer(r, 16)
 def ext(poly, z0, z1):
@@ -48,8 +50,8 @@ B = {   # Platinen (x0, y0, laenge, breite, z_unten)
 LIPO = (X0 + 36.0, X0 + 32.0, 35.0, 30.0, 5.0)
 MIC = (B['ky038'][0] + 30.5, B['ky038'][1] + 7.5)
 SMA = (B['cc1101'][1] + B['cc1101'][3] / 2, ZB_CC + 0.8)   # (y, z) der SMA-Achse
-CHUTE = (53.25, 38.0)
-POCKET = (33.0, 22.0, 73.5, 54.0)                # Schirmfach innen (x0, y0, x1, y1)
+CHUTE = (52.0, 38.0)
+POCKET = (32.0, 22.0, 72.0, 54.0)                # Schirmfach innen (x0, y0, x1, y1)
 PK_DEPTH = 9.0                                   # Tiefe ab Deckeloberkante
 
 base = U([ext(outer, 0, FLOOR), ext(outer.difference(inner), FLOOR, ZT)])
@@ -134,8 +136,8 @@ for xs in SNAP_X:
         hooks += [tab, barb]
 lugs = []
 for a in A_LUG:                                                                     # Oesen fuer den Bogen-Splint
-    lug = ext(sector(R_ARC - 3.2, R_ARC + 3.2, a - 4, a + 4), Z_ARM[0] - 1.6, ZT + 0.01)
-    hole = ext(sector(R_ARC - 1.4, R_ARC + 1.4, a - 6, a + 6), Z_ARM[0] - 0.3, Z_ARM[1] + 0.3)
+    lug = ext(sector(R_ARC - 3.9, R_ARC + 3.9, a - 4.5, a + 4.5), Z_FIN[0] - 1.6, ZT + 0.01)
+    hole = ext(sector(R_ARC - FW - 0.45, R_ARC + FW + 0.45, a - 7, a + 7), Z_FIN[0] - 0.35, Z_FIN[1] + 0.35)
     lugs.append(D(lug, [hole]))
 ANT_Y = W - 6.2
 def hclip(cx):                                                                       # Clip am Deckel, Draht laeuft in x
@@ -147,7 +149,7 @@ P_in = rrect(*POCKET, 2.0)
 P_reb = rrect(POCKET[0] - 1, POCKET[1] - 1, POCKET[2] + 1, POCKET[3] + 1, 3.0)
 P_out = P_reb.buffer(1.2, 16)
 Z_FL = H - PK_DEPTH
-SLOT = sector(8.8, 15.2, A_LINE - 8.0, A_LINE + 8.0)                                # Schlitz fuer die Rig-Lasche
+SLOT = sector(8.1, 15.9, A_LINE - 8.5, A_LINE + 8.5)                                # Schlitz fuer die Rig-Lasche
 lcut = [ext(P_out, ZT - 1, H + 1), ext(SLOT, ZT - 4, H + 1)]
 for i in range(-1, 2):
     for j in range(-1, 2):
@@ -168,9 +170,10 @@ def release_arm(rot=0.0):
     sp = trimesh.creation.extrude_polygon(affinity.translate(spline_poly(cl=0.15), SHAFT[0], SHAFT[1]), 3.4)
     sp.apply_translation((0, 0, Z_SPLINE_TOP - 3.2))
     a_arm = FINGER[1]
-    arm = ext(sector(0.0, R_ARC + 1.1, a_arm - 9, a_arm + 9).union(Point(*SHAFT).buffer(4.5)), *Z_ARM)
-    finger = ext(sector(R_ARC - 1.0, R_ARC + 1.0, FINGER[0], FINGER[1]), *Z_ARM)
-    m = D(U([hub, arm, finger]), [sp])
+    arm = ext(sector(3.0, R_ARC + FW + 0.1, a_arm - 10, a_arm + 10).union(Point(*SHAFT).buffer(4.5)), *Z_ARM)
+    spoke = ext(sector(6.8, R_ARC + FW + 0.1, a_arm - 10, a_arm + 10), *Z_FIN)
+    finger = ext(sector(R_ARC - FW, R_ARC + FW, FINGER[0], FINGER[1]), *Z_FIN)
+    m = D(U([hub, arm, spoke, finger]), [sp])
     if rot: m.apply_transform(RM(math.radians(rot), [0, 0, 1], [SHAFT[0], SHAFT[1], 0]))
     return m
 arm = release_arm()

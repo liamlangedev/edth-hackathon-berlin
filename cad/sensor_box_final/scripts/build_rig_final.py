@@ -32,10 +32,10 @@ def bay_poly(p, b): return affinity.translate(p, *b)
 def bay_mesh(m, b): m = m.copy(); m.apply_translation((b[0], b[1], 0)); return m
 
 A_TAB = A_LINE
-TAB = sector(9.2, 14.8, A_TAB - 6.5, A_TAB + 6.5)
-EYE = sector(R_ARC - 1.45, R_ARC + 1.45, A_TAB - 9, A_TAB + 9)
+TAB = sector(8.5, 15.5, A_TAB - 7.0, A_TAB + 7.0)
+EYE = sector(R_ARC - FW - 0.45, R_ARC + FW + 0.45, A_TAB - 10, A_TAB + 10)
 def tab_box():
-    return D(ext(TAB, Z_ARM[0] - 1.9, Z_P0 + 0.01), [ext(EYE, Z_ARM[0] - 0.35, Z_ARM[1] + 0.35)])
+    return D(ext(TAB, Z_FIN[0] - 2.0, Z_P0 + 0.01), [ext(EYE, Z_FIN[0] - 0.35, Z_FIN[1] + 0.35)])
 
 ribs = []
 for b in BAYS:
