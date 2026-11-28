@@ -39,3 +39,30 @@ Keine Kollisionen geschlossen; Arm dreht 0–60° frei; nach 60° ist die Leine 
 
 ## Fallgeschwindigkeit
 (102 g) taumelnd ~17 m/s, flach ~14 m/s, mit 30-cm-Schirm ~5 m/s, mit 40-cm-Schirm ~3,9 m/s.
+
+---
+
+# Abwurf-Rig für Drohnen (4 Boxen)
+
+Kein Ballon mehr: Das Rig wird unter eine Drohne geschnallt und trägt 4 Boxen. **Am Rig ist keine Elektrik.** Jede Box hängt an einer starren Lasche des Rigs, die durch einen Schlitz im Deckel greift. Der Bogen-Splint der Box fährt durch das Auge der Lasche. Auf Funkbefehl dreht der Servo der Box 60°, und die Box fällt. So kann man die Boxen einzeln nacheinander abwerfen.
+
+| Datei | Inhalt |
+|---|---|
+| stl/rig_01_abwurf_4x.stl | Rig, 217,6 × 145,6 × 15,2 mm, ca. 59 g PLA |
+| stl/box3_02b_deckel_drohne.stl | Deckel mit Laschenschlitz statt der zwei Leinenlöcher (für Drohnen-Boxen diesen Deckel nehmen) |
+| gcode/Abwurf_Rig_4x_MK4_06_schnell.bgcode | Rig, 1 h 30 min |
+| gcode/Sensor_Box_v3_Drohne_MK4_06_schnell.bgcode | eine komplette Box (mit Drohnen-Deckel), 1 h 14 min |
+
+**Schnellere Druckeinstellungen:** eure eigenen Werte (0,32 mm Schicht, 2 Wände, 10 % Grid) statt 0,2 mm / 3 Wände / 20 % Gyroid. Box: 1 h 46 min → 1 h 14 min. Mehr Tempo begrenzt die Durchflussmenge (15 mm³/s) eurer 0,6er Düse.
+
+**Aufbau:**
+- Linke Boxen: Antenne nach links, rechte Boxen: um 180° gedreht, Antenne nach rechts.
+- Pro Box: 4 Auflagenoppen auf dem Deckel, 4 L-Führungen an den Ecken (12 mm tief, 0,8 mm Spiel) gegen Pendeln und Verkanten.
+- Mitte: Nabe 64 × 64 mm mit 4 Schlitzen für 25-mm-Klettgurte um den Drohnenkörper; außen Kabelbinder-Löcher für Landegestell/Arme.
+- Je Box eine Öse für die Reißleine des Schirmfachs.
+
+**Einsetzen:** Servo der Box auf AUF → Box von unten in die Führungen schieben, bis die Lasche im Deckelschlitz sitzt → Servo auf ZU. Geprüft im Modell: Lasche greift, Arm dreht frei, offene Box fällt kollisionsfrei, Antennen der 4 Boxen berühren sich nicht.
+
+**Nutzlast gesamt:** 4 × ca. 102 g + 59 g Rig ≈ 470 g. Die Drohne braucht dafür etwa einen 7-Zoll-Rahmen oder größer.
+
+**Abwurfhöhe:** Der Fallschirm braucht etwa 10–15 m, um sich zu öffnen. Unterhalb davon lieber ohne Schirm aus 2–3 m abwerfen (Aufprall ca. 6–8 m/s).
