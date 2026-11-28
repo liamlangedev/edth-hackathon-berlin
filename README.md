@@ -2,6 +2,8 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
+**Branch `fusion-all2`:** Der [Arbeitsplan für die stationäre USB-Sensordemo](docs/fusion-all2-plan.md) ist der Einstieg für Latenz, Last, Bench-Hardware und Datenschutz. Das Dashboard ist vorhanden; der Branch startet mit dem Plan, nicht mit neuer Firmware.
+
 **Hardware / embedded developer:** Start with the [English task README](docs/hardware-embedded-README.md) for the confirmed firmware baseline, modular sensors, battery-powered prototypes and the software handover.
 
 ## Aktuelle Richtung
@@ -65,7 +67,7 @@ Kommunikations-, Relay- und Sensorstationen sowie der vorgeschlagene Mechanismus
 ```bash
 git clone https://github.com/janburhoffAI/edth-hackathon-berlin.git
 cd edth-hackathon-berlin
-git switch fusion-all
+git switch fusion-all2
 python3 src/server.py
 ```
 

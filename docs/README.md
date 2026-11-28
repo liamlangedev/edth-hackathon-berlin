@@ -1,5 +1,7 @@
 # Docs
 
+- [`fusion-all2`: Arbeitsplan für die stationäre USB-Sensordemo](fusion-all2-plan.md) — Latenz und Datenfrische, Lastspitzen, Energie und Datenschutz mit Abnahmekriterien.
+
 - [Hardware and embedded developer — English README](hardware-embedded-README.md) — bench baseline, modular-sensor requirements, tasks and handover.
 - [Hardware-Basis: Recherche zum vorhandenen Kit](hardware-basis-recherche.md) — älterer Prüfstand `c8d4a03`, Mehrsender-Zählerfehler und Sensoroptionen.
 - [Basisstation und Energieoptionen](basisstation-fusion.md) — neuer Hardware-Stand aus PR #5, USB-Erfassung und Sleep-Entscheidung für den Prüfstand.
