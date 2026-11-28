@@ -1,6 +1,6 @@
 // Wiring: data source -> unit store -> panel / map / log. Deploy flow lives here.
-import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI } from './config.js';
-import { toLocal, toGeo, gridRef, inSector } from './geo.js';
+import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI, IMAGERY } from './config.js';
+import { toLocal, toGeo, gridRef, mgrs, inSector } from './geo.js';
 import { meshLinks, coverage, linkBetween, routes } from './model.js';
 import { createMap } from './map.js';
 import { SimSource } from './sim.js';
@@ -15,7 +15,7 @@ const st = {
   units: new Map(),
   sel: null,
   expanded: null,          // unit row showing full telemetry (one at a time)
-  layers: { cov: true, links: true, terrain: true },
+  layers: { cov: true, links: true, sat: true },
   cond: { starlinkOff: true, gpsJam: false, stealth: false },
   deploy: null,            // { unitId, hover, pt, cov }
   orders: new Map(),       // unitId -> { unitId, x, y, seq }
@@ -278,7 +278,9 @@ const mapEl = $('map');
 // POS readout (live grid reference under the cursor), grid step and a scale bar that tracks zoom.
 function renderCursor() {
   const w = cursorPx && map.toWorld(cursorPx.px, cursorPx.py);
-  const pos = w && inSector(w.x, w.y) ? gridRef(w.x, w.y) : '-- ---- ----';
+  const pos = w ? mgrs(w.x, w.y) : '--- -- ---- ----';
+  const sat = map.satStatus();
+  $('attrib').textContent = !st.layers.sat ? '' : sat === 'offline' ? 'IMAGERY OFFLINE — GRID ONLY' : IMAGERY.attribution;
   const k = map.scale();
   const len = [10000, 5000, 2000, 1000, 500, 200, 100, 50].find((m) => m * k <= 130) || 50;
   const lbl = len >= 1000 ? `${len / 1000} KM` : `${len} M`;
@@ -340,7 +342,7 @@ $('btnDeploy').addEventListener('click', () => (st.deploy ? cancelDeploy() : sta
 
 for (const b of document.querySelectorAll('[data-layer]')) {
   b.setAttribute('aria-pressed', String(st.layers[b.dataset.layer]));
-  b.addEventListener('click', () => { const k = b.dataset.layer; st.layers[k] = !st.layers[k]; b.setAttribute('aria-pressed', String(st.layers[k])); drawMap(); });
+  b.addEventListener('click', () => { const k = b.dataset.layer; st.layers[k] = !st.layers[k]; b.setAttribute('aria-pressed', String(st.layers[k])); drawMap(); renderCursor(); });
 }
 const COND_LOG = { starlinkOff: ['STARLINK OFF — MESH PRIMARY', 'STARLINK AVAILABLE — MESH STANDBY'], gpsJam: ['GPS JAMMED — MESH TRILATERATION ACTIVE', 'GPS RESTORED'], stealth: ['STEALTH ON — ZERO-BEACON + FHSS', 'STEALTH OFF'] };
 function setCond(k, v, quiet) {
@@ -368,7 +370,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------- start ----------
-$('sector').textContent = `${S.name}  ${S.gzd} ${S.sq}`;
+$('sector').textContent = `${S.name}  ${mgrs(S.w / 2, S.h / 2).slice(0, 6)}`;
 started = true;
 renderCursor();
 if (!source.sim) {

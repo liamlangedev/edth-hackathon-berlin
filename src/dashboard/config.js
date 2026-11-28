@@ -1,14 +1,21 @@
 // Static configuration. All modelling assumptions live here, not in the UI.
 
-// Fictional sector. Local frame: x east / y north in metres from the SW corner.
-// lat0/lon0 only anchor the wire format (TELEMETRY carries lat/lon); terrain is invented.
+// Simulated scenario area. Real terrain: former Jueterbog training area, Brandenburg (DE).
+// Local frame: x east / y north in metres from the SW corner, aligned to the UTM / MGRS grid.
 export const SECTOR = {
   name: 'SECTOR KESTREL',
-  gzd: '33U', sq: 'VT',      // MGRS-like prefix (not a real MGRS conversion)
-  e0: 40000, n0: 20000,      // false easting / northing of the SW corner [m]
-  w: 24000, h: 16000,        // sector size [m]
+  zone: 33,                  // UTM zone (northern hemisphere)
+  e0: 351000, n0: 5758000,   // UTM easting / northing of the SW corner [m]  -> MGRS 33U UT 51 58
+  w: 24000, h: 16000,        // area the simulation plays in [m]
   cell: 1000,                // coverage cell size [m]
-  lat0: 52.0, lon0: 13.0,
+};
+
+// Base map imagery (online only; the grid map is the offline fallback).
+export const IMAGERY = {
+  url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  attribution: 'Imagery \u00a9 Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  minZoom: 6, maxZoom: 18,
+  dim: 0.48,                 // dark overlay so symbols and coverage stay legible
 };
 
 // Link-budget assumptions (bare CC1101, 868 MHz, 38.4 kbit/s GFSK).

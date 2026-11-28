@@ -1,42 +1,26 @@
-// Canvas map: offline vector backdrop, coverage grid, mesh links, unit symbols, deploy preview.
-import { SECTOR as S, RADIO as R, ROLES } from './config.js';
+// Canvas map: satellite imagery (online) or plain grid (offline), MGRS grid, coverage,
+// mesh links, unit symbols, deploy preview. Grid north is up.
+import { SECTOR as S, RADIO as R, ROLES, IMAGERY } from './config.js';
 import { covRadius, linkBetween } from './model.js';
+import { toGeo, toLocal } from './geo.js';
 
 const C = {
-  bg: '#090c0d', sector: '#0d1214', grid: '#1b2529', gridMajor: '#2a383f', gridFine: '#141c1f', gridText: '#5d6c70', gridTextHi: '#8a999c',
-  wood: '#101b16', water: '#1d3d50', road: '#333c40', town: '#3d474b', townText: '#465256',
+  bg: '#090c0d', sector: '#0d1214', grid: 'rgba(255,255,255,0.10)', gridMajor: 'rgba(255,255,255,0.20)', gridFine: 'rgba(255,255,255,0.05)',
+  gridText: '#5d6c70', gridTextHi: '#8a999c', casing: 'rgba(5,8,9,0.6)',
   cov1: 'rgba(78,118,150,0.20)', cov2: 'rgba(64,176,168,0.25)', cov2Edge: 'rgba(110,220,205,0.28)',
   gapFill: 'rgba(214,72,60,0.10)', gapLine: 'rgba(224,78,64,0.55)',
   gain: 'rgba(233,237,234,0.22)', lossC: 'rgba(224,68,58,0.32)',
-  link: '#8d9a9c', path: '#e9edea', warn: '#e6b400', bad: '#e0443a',
+  link: '#9aa7a9', path: '#f1f4f2', warn: '#e6b400', bad: '#e0443a',
   frame: '#7cc4ea', frameFill: '#12303f', glyph: '#d4ecf8',
-  accent: '#d9d3bd', text: '#c5cfcc', halo: '#090c0d',
+  accent: '#e3e0d2', text: '#cdd5d2', halo: '#090c0d',
 };
 const FONT = '"SF Mono","JetBrains Mono",Menlo,Consolas,monospace';
-
-// Invented terrain, coordinates in km.
-const TERRAIN = {
-  woods: [
-    [[0.5, 9.5], [2.8, 8.8], [4.6, 10.2], [4.9, 12.6], [3.1, 14.4], [0.8, 13.6]],
-    [[8.2, 12.8], [10.9, 12.2], [12.0, 13.6], [11.4, 15.4], [8.9, 15.6], [7.9, 14.3]],
-    [[13.8, 1.0], [16.9, 0.6], [18.6, 2.2], [17.4, 4.0], [14.6, 3.6], [13.4, 2.3]],
-    [[19.6, 9.4], [22.4, 9.0], [23.4, 11.2], [21.9, 12.6], [20.0, 11.8]],
-    [[7.6, 7.2], [9.6, 6.9], [10.2, 8.6], [8.6, 9.4], [7.4, 8.6]],
-  ],
-  river: [[14.2, 16], [13.6, 13.5], [12.4, 11.8], [12.9, 9.6], [11.8, 7.4], [12.3, 5.0], [11.2, 2.6], [11.6, 0]],
-  roads: [
-    [[0, 4.2], [3, 4.5], [6.9, 5.5], [12.3, 5.0], [17.1, 6.4], [24, 5.8]],
-    [[6.5, 0], [6.9, 5.5], [6.3, 10.1], [7.4, 16]],
-    [[12.3, 5.0], [15.2, 9.0], [17.0, 13.0], [19.5, 16]],
-  ],
-  towns: [['DORNE', 6.9, 5.5], ['HALVEK', 12.3, 5.0], ['ORSTA', 17.1, 6.4], ['BRENN', 6.3, 10.1], ['KALM', 17.0, 13.0]],
-};
 
 // Screen padding kept free around the sector in the fitted view (gutters + overlays).
 const PAD = { l: 36, r: 12, t: 42, b: 54 };
 const GUT = { l: 30, b: 18 };   // grid-label gutters, always on screen
 
-export function createMap(canvas, { onView = () => {} } = {}) {
+export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
   const ctx = canvas.getContext('2d');
   // View: k = px per metre, (ox, oy) = screen position of the sector's NW corner.
   let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, last = null;
@@ -115,17 +99,60 @@ export function createMap(canvas, { onView = () => {} } = {}) {
     zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0018)));
   }, { passive: false });
   canvas.addEventListener('dblclick', (e) => {
+    if (!canDblZoom()) return;
     const r = canvas.getBoundingClientRect();
     zoomAt(e.clientX - r.left, e.clientY - r.top, e.shiftKey ? 0.5 : 2);
   });
   // True once after a pan, so the click that ends a drag is not taken as select/deploy.
   const consumeDrag = () => { const d = dragged; dragged = false; return d; };
 
-  const poly = (pts, close) => {
-    ctx.beginPath();
-    pts.forEach(([x, y], i) => (i ? ctx.lineTo(sx(x * 1000), sy(y * 1000)) : ctx.moveTo(sx(x * 1000), sy(y * 1000))));
-    if (close) ctx.closePath();
-  };
+  // ---- satellite imagery (Web Mercator tiles warped onto the UTM-aligned view) ----
+  const tiles = new Map();
+  let satLoaded = 0, satFailed = 0, redrawQueued = false;
+  const queueRedraw = () => { if (redrawQueued) return; redrawQueued = true; requestAnimationFrame(() => { redrawQueued = false; if (last) render(last); onView(); }); };
+  function getTile(z, x, y, load) {
+    const key = `${z}/${x}/${y}`;
+    let t = tiles.get(key);
+    if (!t && load) {
+      t = { img: new Image(), ok: false };
+      t.img.onload = () => { t.ok = true; satLoaded++; queueRedraw(); };
+      t.img.onerror = () => { satFailed++; queueRedraw(); };
+      t.img.src = IMAGERY.url(z, x, y);
+      tiles.set(key, t);
+      if (tiles.size > 600) for (const k of tiles.keys()) { tiles.delete(k); if (tiles.size <= 450) break; }
+    }
+    return t;
+  }
+  const tileLon = (x, z) => (x / 2 ** z) * 360 - 180;
+  const tileLat = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+  const tileScreen = (x, y, z) => { const l = toLocal(tileLat(y, z), tileLon(x, z)); return [sx(l.x), sy(l.y)]; };
+
+  function imageryLayer() {
+    const mid = toGeo((W / 2 - ox) / k, S.h - (H / 2 - oy) / k);
+    const z = Math.max(IMAGERY.minZoom, Math.min(IMAGERY.maxZoom, Math.round(Math.log2(156543.03392 * Math.cos((mid.lat * Math.PI) / 180) * k))));
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [px, py] of [[0, 0], [W, 0], [0, H], [W, H]]) {
+      const w = toWorld(px, py), g = toGeo(w.x, w.y);
+      const tx = ((g.lon + 180) / 360) * 2 ** z, ty = ((1 - Math.asinh(Math.tan((g.lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z;
+      x0 = Math.min(x0, tx); x1 = Math.max(x1, tx); y0 = Math.min(y0, ty); y1 = Math.max(y1, ty);
+    }
+    for (let ty = Math.floor(y0); ty <= Math.floor(y1); ty++) {
+      for (let tx = Math.floor(x0); tx <= Math.floor(x1); tx++) {
+        // Use the tile itself, or the nearest loaded ancestor while it is still loading.
+        let t = getTile(z, tx, ty, true), d = 0;
+        while ((!t || !t.ok) && d < 4 && z - d > IMAGERY.minZoom) { d++; t = getTile(z - d, tx >> d, ty >> d, false); }
+        if (!t || !t.ok) continue;
+        const [ax, ay] = tileScreen(tx, ty, z), [bx, by] = tileScreen(tx + 1, ty, z), [cx, cy] = tileScreen(tx, ty + 1, z);
+        const n = 256 / 2 ** d, u = (tx - ((tx >> d) << d)) * n, v = (ty - ((ty >> d) << d)) * n;
+        ctx.setTransform((dpr * (bx - ax)) / 256, (dpr * (by - ay)) / 256, (dpr * (cx - ax)) / 256, (dpr * (cy - ay)) / 256, dpr * ax, dpr * ay);
+        ctx.drawImage(t.img, u, v, n, n, 0, 0, 256.6, 256.6);
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = `rgba(6,9,10,${IMAGERY.dim})`; ctx.fillRect(0, 0, W, H);
+  }
+  // 'ok' once any tile has loaded, 'offline' when requests fail and none has, else 'loading'.
+  const satStatus = () => (satLoaded ? 'ok' : satFailed ? 'offline' : 'loading');
 
   function label(txt, x, y, color, size = 11, align = 'left', back = false) {
     ctx.font = `${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
@@ -138,17 +165,20 @@ export function createMap(canvas, { onView = () => {} } = {}) {
     ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y);
   }
 
-  function backdrop(layers) {
+  // A line with a dark casing so it reads on imagery.
+  function seg(x1, y1, x2, y2, color, width, dash = [], alpha = 1) {
+    ctx.lineCap = 'butt'; ctx.setLineDash(dash);
+    ctx.globalAlpha = alpha; ctx.strokeStyle = C.casing; ctx.lineWidth = width + 2;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.setLineDash([]);
+  }
+
+  function backdrop(sat) {
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = C.sector; ctx.fillRect(sx(0), sy(S.h), S.w * k, S.h * k);
-    if (layers.terrain) {
-      ctx.save(); ctx.beginPath(); ctx.rect(sx(0), sy(S.h), S.w * k, S.h * k); ctx.clip();
-      ctx.fillStyle = C.wood; for (const w of TERRAIN.woods) { poly(w, true); ctx.fill(); }
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.strokeStyle = C.road; ctx.lineWidth = 1.25; for (const r of TERRAIN.roads) { poly(r); ctx.stroke(); }
-      ctx.strokeStyle = C.water; ctx.lineWidth = 3.5; poly(TERRAIN.river); ctx.stroke();
-      ctx.restore();
-    }
+    if (sat) imageryLayer();
+    else { ctx.fillStyle = C.sector; ctx.fillRect(sx(0), sy(S.h), S.w * k, S.h * k); }
   }
 
   function coverageLayer(cov, preview) {
@@ -176,99 +206,75 @@ export function createMap(canvas, { onView = () => {} } = {}) {
     }
   }
 
-  // Grid: 1 km lines, plus 100 m lines when zoomed in. Lines stay inside the sector.
+  // MGRS grid across the whole view: 1 km lines, plus 100 m lines when zoomed in.
   const gridStep = () => (k * 100 >= 30 ? 100 : 1000);
+  const span = (lo, hi, step) => { const out = []; for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) out.push(m); return out; };
   function gridLayer() {
-    const step = gridStep();
-    const x0 = Math.round(sx(0)), x1 = Math.round(sx(S.w)), y0 = Math.round(sy(S.h)), y1 = Math.round(sy(0));
+    const step = gridStep(), a = toWorld(0, H), b = toWorld(W, 0);
     ctx.lineWidth = 1;
-    const style = (m) => (m % 5000 === 0 ? C.gridMajor : m % 1000 === 0 ? (step === 100 ? C.gridMajor : C.grid) : C.gridFine);
-    for (let m = 0; m <= S.w; m += step) {
-      const x = Math.round(sx(m)) + 0.5; if (x < -1 || x > W + 1) continue;
-      ctx.strokeStyle = style(m); ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    const style = (v) => (v % 10000 === 0 ? C.gridMajor : v % 1000 === 0 ? (step === 100 ? C.gridMajor : C.grid) : C.gridFine);
+    for (const e of span(S.e0 + a.x, S.e0 + b.x, step)) {
+      const x = Math.round(sx(e - S.e0)) + 0.5;
+      ctx.strokeStyle = style(e); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
     }
-    for (let m = 0; m <= S.h; m += step) {
-      const y = Math.round(sy(m)) + 0.5; if (y < -1 || y > H + 1) continue;
-      ctx.strokeStyle = style(m); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    for (const n of span(S.n0 + a.y, S.n0 + b.y, step)) {
+      const y = Math.round(sy(n - S.n0)) + 0.5;
+      ctx.strokeStyle = style(n); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
-    ctx.strokeStyle = '#3a4a51'; ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, y1 - y0);
   }
 
   // Grid labels live in fixed gutters (left, bottom) so they stay readable when panned or zoomed.
-  // 2 digits name a 1 km line, 3 digits a 100 m line.
+  // MGRS numbering: 2 digits name a 1 km line, 3 digits a 100 m line.
   function gutterLayer() {
-    const step = gridStep();
+    const step = gridStep(), a = toWorld(0, H), b = toWorld(W, 0);
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, GUT.l, H); ctx.fillRect(0, H - GUT.b, W, GUT.b);
-    ctx.strokeStyle = C.gridMajor; ctx.lineWidth = 1;
+    ctx.strokeStyle = '#2a383f'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(GUT.l + 0.5, 0); ctx.lineTo(GUT.l + 0.5, H - GUT.b + 0.5); ctx.lineTo(W, H - GUT.b + 0.5); ctx.stroke();
     const every = step === 100 ? 1 : k * 1000 >= 26 ? 1 : k * 1000 >= 13 ? 2 : 5;
-    const txt = (base, m) => {
-      const v = base + m;
-      return step === 100 ? String(Math.floor(v / 100) % 1000).padStart(3, '0') : String(Math.floor(v / 1000) % 100).padStart(2, '0');
-    };
+    const txt = (v) => (step === 100 ? String(Math.floor(v / 100) % 1000).padStart(3, '0') : String(Math.floor(v / 1000) % 100).padStart(2, '0'));
     ctx.font = `10px ${FONT}`; ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    for (let m = 0; m <= S.w; m += step * every) {
-      const x = sx(m); if (x < GUT.l + 10 || x > W - 8) continue;
-      ctx.fillStyle = m % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(S.e0, m), x, H - GUT.b / 2 + 1);
+    for (const e of span(S.e0 + a.x, S.e0 + b.x, step * every)) {
+      const x = sx(e - S.e0); if (x < GUT.l + 10 || x > W - 8) continue;
+      ctx.fillStyle = e % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(e), x, H - GUT.b / 2 + 1);
     }
     ctx.textAlign = 'right';
-    for (let m = 0; m <= S.h; m += step * every) {
-      const y = sy(m); if (y < 8 || y > H - GUT.b - 6) continue;
-      ctx.fillStyle = m % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(S.n0, m), GUT.l - 5, y);
+    for (const n of span(S.n0 + a.y, S.n0 + b.y, step * every)) {
+      const y = sy(n - S.n0); if (y < 8 || y > H - GUT.b - 6) continue;
+      ctx.fillStyle = n % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(n), GUT.l - 5, y);
     }
   }
 
-  // Town names give way to unit symbols and labels: try four placements, else drop the name.
-  function townsLayer(units) {
-    const boxes = units.map((u) => { const px = sx(u.x), py = sy(u.y); return [px - 20, py - 18, px + 84, py + 18]; });
-    ctx.font = `10px ${FONT}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    for (const [name, x, y] of TERRAIN.towns) {
-      const px = sx(x * 1000), py = sy(y * 1000), w = ctx.measureText(name).width;
-      ctx.fillStyle = C.town; ctx.fillRect(px - 3, py - 3, 6, 6);
-      for (const [dx, dy] of [[7, 9], [-w - 7, 9], [7, -9], [-w - 7, -9]]) {
-        const r = [px + dx, py + dy - 6, px + dx + w, py + dy + 6];
-        if (boxes.some((b) => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1])) continue;
-        ctx.fillStyle = C.townText; ctx.fillText(name, px + dx, py + dy);
-        break;
-      }
-    }
+  // Outline of the area the simulation plays in.
+  function sectorOutline() {
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1; ctx.setLineDash([10, 6]);
+    ctx.strokeRect(Math.round(sx(0)) + 0.5, Math.round(sy(S.h)) + 0.5, Math.round(S.w * k), Math.round(S.h * k)); ctx.setLineDash([]);
   }
 
   // Management by exception: a healthy link is neutral, only weak (yellow) and lost (red) carry colour.
   const qColor = (m, path) => (m >= R.goodMargin ? (path ? C.path : C.link) : C.warn);
 
   function linksLayer(sc) {
-    ctx.lineCap = 'butt';
+    const P = (u) => [sx(u.x), sy(u.y)];
     if (sc.layers.links) {
-      ctx.lineWidth = 1; ctx.globalAlpha = 0.5;
       for (const l of sc.links) {
         const a = sc.byId.get(l.a), b = sc.byId.get(l.b);
-        ctx.strokeStyle = qColor(l.margin);
-        ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(b.x), sy(b.y)); ctx.stroke();
+        seg(...P(a), ...P(b), qColor(l.margin), 1, [], 0.7);
       }
-      ctx.globalAlpha = 1;
     }
     // Lost units: red dashed line from the last relay that heard them.
     for (const u of sc.units) {
       if (u.status !== 'LOST' || u.via.length < 2) continue;
       const a = sc.byId.get(u.via[u.via.length - 2]); if (!a) continue;
-      ctx.strokeStyle = C.bad; ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]);
-      ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(u.x), sy(u.y)); ctx.stroke(); ctx.setLineDash([]);
+      seg(...P(a), ...P(u), C.bad, 1.5, [3, 5]);
     }
-    // Active paths GS -> ... -> UAV (or -> selected unit).
+    // Active paths GS -> ... -> UAV (or -> selected unit); dashed while the mesh is only on standby.
     for (const p of sc.paths) {
-      const solid = sc.meshPrimary;
       for (let i = 1; i < p.ids.length; i++) {
         const a = sc.byId.get(p.ids[i - 1]), b = sc.byId.get(p.ids[i]);
         if (!a || !b) continue;
         const l = linkBetween(a, b);
-        ctx.strokeStyle = qColor(l.margin, true);
-        ctx.lineWidth = p.sel ? 2.5 : 1.5;
-        ctx.globalAlpha = p.sel ? 1 : 0.75;
-        ctx.setLineDash(solid ? [] : [7, 5]);
-        ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(b.x), sy(b.y)); ctx.stroke();
-        ctx.setLineDash([]); ctx.globalAlpha = 1;
+        seg(...P(a), ...P(b), qColor(l.margin, true), p.sel ? 2.5 : 1.5, sc.meshPrimary ? [] : [7, 5], p.sel ? 1 : 0.85);
         if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin, true), 10, 'left', true);
       }
     }
@@ -369,10 +375,10 @@ export function createMap(canvas, { onView = () => {} } = {}) {
     last = sc;
     if (!W) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    backdrop(sc.layers);
+    backdrop(sc.layers.sat && satStatus() !== 'offline');
     if (sc.layers.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov);
     gridLayer();
-    if (sc.layers.terrain) townsLayer(sc.units);
+    sectorOutline();
     linksLayer(sc);
     ordersLayer(sc);
     unitsLayer(sc);
@@ -389,6 +395,6 @@ export function createMap(canvas, { onView = () => {} } = {}) {
   return {
     render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag,
     toScreen: (x, y) => ({ x: sx(x), y: sy(y) }),
-    scale: () => k, gridStep, zoom: () => k / kFit,
+    scale: () => k, gridStep, zoom: () => k / kFit, satStatus,
   };
 }

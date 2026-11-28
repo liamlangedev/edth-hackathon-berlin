@@ -30,7 +30,7 @@
     <span class="lbl">LAYERS</span>
     <button type="button" data-layer="cov">COV</button>
     <button type="button" data-layer="links">LINKS</button>
-    <button type="button" data-layer="terrain">TERRAIN</button>
+    <button type="button" data-layer="sat" title="Satellite imagery (needs internet); off = plain grid map">SAT</button>
   </nav>
   <div id="unitsHead"></div>
   <ul id="units"></ul>
@@ -47,6 +47,7 @@
       <button type="button" data-zoom="fit" title="Fit sector">FIT <kbd>F</kbd></button>
     </div>
     <div id="cursor" class="ov"></div>
+    <div id="attrib"></div>
     <div id="legend" class="ov">
       <span><i class="sw c1"></i>COVERED</span>
       <span><i class="sw c2"></i>REDUNDANT</span>
