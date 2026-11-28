@@ -48,7 +48,9 @@ B = {   # Platinen (x0, y0, laenge, breite, z_unten)
 LIPO = (X0 + 36.0, X0 + 32.0, 35.0, 30.0, 5.0)
 MIC = (B['ky038'][0] + 30.5, B['ky038'][1] + 7.5)
 SMA = (B['cc1101'][1] + B['cc1101'][3] / 2, ZB_CC + 0.8)   # (y, z) der SMA-Achse
-CHUTE = (L / 2, W / 2)
+CHUTE = (53.25, 38.0)
+POCKET = (33.0, 22.0, 73.5, 54.0)                # Schirmfach innen (x0, y0, x1, y1)
+PK_DEPTH = 9.0                                   # Tiefe ab Deckeloberkante
 
 base = U([ext(outer, 0, FLOOR), ext(outer.difference(inner), FLOOR, ZT)])
 feat = []
@@ -113,16 +115,24 @@ for a in A_LUG:                                                                 
     lug = ext(sector(R_ARC - 3.2, R_ARC + 3.2, a - 4, a + 4), Z_ARM[0] - 1.6, ZT + 0.01)
     hole = ext(sector(R_ARC - 1.4, R_ARC + 1.4, a - 6, a + 6), Z_ARM[0] - 0.3, Z_ARM[1] + 0.3)
     lugs.append(D(lug, [hole]))
-pad = box(CHUTE[0] - 8, CHUTE[0] + 8, CHUTE[1] - 5, CHUTE[1] + 5, ZT - 3.0, ZT + 0.01)              # Verstaerkung Fallschirm
-lid = U([lid, pad] + bumps + lugs)
+# Schirmfach: Mulde mit Absatz oben, auf dem die Klappe buendig aufliegt
+P_in = rrect(*POCKET, 2.0)
+P_reb = rrect(POCKET[0] - 1, POCKET[1] - 1, POCKET[2] + 1, POCKET[3] + 1, 3.0)
+P_out = P_reb.buffer(1.2, 16)
+Z_FL = H - PK_DEPTH
+lid = D(lid, [ext(P_reb, ZT - 0.01, H + 1)])
+tub = U([ext(P_out, Z_FL - 1.6, Z_FL), ext(P_out.difference(P_in), Z_FL - 0.01, ZT + 0.01)])
+pad = box(CHUTE[0] - 7, CHUTE[0] + 7, CHUTE[1] - 4, CHUTE[1] + 4, Z_FL - 3.2, Z_FL - 1.5)                 # Verstaerkung Schirmleinen
+lid = U([lid, tub, pad] + bumps + lugs)
+lid = D(lid, [box(POCKET[0] + 8, POCKET[2] - 8, y0, y1, ZT + 0.4, ZT + 0.9) for y0, y1 in ((POCKET[1] - 1.4, POCKET[1] - 0.9), (POCKET[3] + 0.9, POCKET[3] + 1.4))])  # Rastrillen
 lcut = []
 for i in range(-1, 2):
     for j in range(-1, 2):
         lcut.append(cylz(0.8, ZT - 4, H + 1, cx=MIC[0] + 2.2 * i, cy=MIC[1] + 2.2 * j, sec=16))
 for r in (R_ARC - 3.0, R_ARC + 3.0):                                                # Loecher fuer die Ballonleine
     px, py = polar(r, A_LINE); lcut.append(cylz(1.25, ZT - 4, H + 1, cx=px, cy=py, sec=20))
-for dx in (-3.5, 3.5):                                                              # Fallschirmleine
-    lcut.append(cylz(1.5, ZT - 4, H + 1, cx=CHUTE[0] + dx, cy=CHUTE[1], sec=20))
+for dx in (-3.5, 3.5):                                                              # Schirmleinen im Fachboden
+    lcut.append(cylz(1.5, Z_FL - 4, Z_FL + 0.5, cx=CHUTE[0] + dx, cy=CHUTE[1], sec=20))
 lid = D(lid, lcut)
 
 # ---------------- Ausloese-Arm mit Bogen-Splint (auf Servowelle, 25 Zaehne, Spiel 0,15)
@@ -137,6 +147,13 @@ def release_arm(rot=0.0):
     if rot: m.apply_transform(RM(math.radians(rot), [0, 0, 1], [SHAFT[0], SHAFT[1], 0]))
     return m
 arm = release_arm()
+
+# ---------------- Klappe fuer das Schirmfach (liegt buendig, 2 Rastnasen, 2 Loecher fuer die Reissleine)
+kl = ext(rrect(POCKET[0] - 0.8, POCKET[1] - 0.8, POCKET[2] + 0.8, POCKET[3] + 0.8, 2.8), ZT, H)
+kl = U([kl] + [box(POCKET[0] + 9, POCKET[2] - 9, y0, y1, ZT + 0.45, ZT + 0.85) for y0, y1 in ((POCKET[1] - 1.3, POCKET[1] - 0.7), (POCKET[3] + 0.7, POCKET[3] + 1.3))])
+kl = D(kl, [cylz(1.1, ZT - 1, H + 1, cx=(POCKET[0] + POCKET[2]) / 2 + dx, cy=(POCKET[1] + POCKET[3]) / 2, sec=16) for dx in (-3, 3)]
+          + [box(POCKET[2] - 6, POCKET[2] + 1, (POCKET[1] + POCKET[3]) / 2 - 4, (POCKET[1] + POCKET[3]) / 2 + 4, H - 0.6, H + 1)])  # Griffmulde
+klappe = kl
 
 # ---------------- Distanzscheiben fuer die SMA-Buchse
 washers = U([D(cylz(5.0, 0, t, cx=14 * i, sec=48), [cylz(3.3, -1, t + 1, cx=14 * i, sec=40)]) for i, t in enumerate((0.5, 1.0))])
@@ -167,7 +184,7 @@ refs['ref_ballonleine'] = U([cylz(0.5, Z_ARM[0] - 1.2, H + 40, cx=p[0], cy=p[1],
                             [ext(sector(R_ARC - 3.5, R_ARC + 3.5, A_LINE - 0.9, A_LINE + 0.9), Z_ARM[0] - 1.7, Z_ARM[0] - 0.7)])
 refs['asm_arm_offen'] = release_arm(OPEN_DEG)
 
-parts = {'box3_01_unterteil': base, 'box3_02_deckel': lid, 'box3_03_ausloese_arm': arm, 'box3_04_sma_distanzscheiben': washers}
+parts = {'box3_01_unterteil': base, 'box3_02_deckel': lid, 'box3_03_ausloese_arm': arm, 'box3_05_schirmfach_klappe': klappe, 'box3_04_sma_distanzscheiben': washers}
 for k, m in list(parts.items()) + list(refs.items()): m.export(f'out/{k}.stl')
 json.dump({'parts': list(parts), 'refs': list(refs), 'H': H, 'ZT': ZT}, open('out/index.json', 'w'))
 for k, m in parts.items():

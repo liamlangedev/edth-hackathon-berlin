@@ -32,11 +32,12 @@ C = {'ref_esp32': '#3C3489', 'ref_dupont_esp32': '#888780', 'ref_cc1101_e07': '#
 refs = [(L(n), c) for n, c in C.items()]
 SH = (90.1, 44.0); lp = lambda r, a=70: (SH[0] + r * m_.cos(m_.radians(a)), SH[1] + r * m_.sin(m_.radians(a)))
 line = L('ref_ballonleine')
-render('out/box3_geschlossen.png', [(base, '#C8C6BD'), (lid, '#B4B2A9'), (L('ref_antenne_sma'), '#2C2C2A'), (line, '#E24B4A')],
+kl = L('box3_05_schirmfach_klappe')
+render('out/box3_geschlossen.png', [(base, '#C8C6BD'), (lid, '#B4B2A9'), (kl, '#E8742A'), (L('ref_antenne_sma'), '#2C2C2A'), (line, '#E24B4A')],
        [('Ballonleine: Schlaufe durch 2 Löcher, unten vom Splint gehalten', (*lp(15), 50), (40, -120)),
-        ('Fallschirm: 2 Löcher mit Verstärkung', (51.6, 33.6, 34), (-200, -190)), ('Mikrofon-Löcher', (94.1, 11.1, 34), (60, 170)),
+        ('Schirmfach-Klappe (Reißleine zieht sie ab)', (53, 38, 34), (-220, -200)), ('Mikrofon-Löcher', (94.1, 11.1, 34), (60, 170)),
         ('USB-C', (0, 17.6, 6), (-200, 120)), ('SMA-Antenne: Mutter klemmt Modul an die 2,2-mm-Wand', (-5, 43.6, 6.3), (-260, 170))],
-       az=-58, el=30, dist=420, tgt=(30, 33, 12), title='Sensor-Box v3 mit Splintauslöser: 103 × 67 × 34 mm, ca. 97 g')
+       az=-58, el=30, dist=420, tgt=(30, 33, 12), title='Sensor-Box v3 mit Splintauslöser und Schirmfach: 103 × 67 × 34 mm, ca. 102 g')
 lid_up = lid.copy(); lid_up.apply_transform(trimesh.transformations.rotation_matrix(m_.pi, [1, 0, 0], [0, 33.6, 34 / 2])); lid_up.apply_translation((0, 84, -34 + 6.8))
 render('out/box3_offen.png', [(base, '#C8C6BD'), (lid_up, '#B4B2A9'), (arm, '#E8742A')] + refs,
        [('ESP32 mit DuPont-Steckern', (30, 17, 22), (-430, 120)), ('CC1101 E07 (Stifte nach oben)', (18, 43, 9), (-430, -60)),
@@ -52,4 +53,10 @@ render('out/box3_splint_geschlossen.png', [(base, '#C8C6BD'), (L('ref_servo_sg90
 render('out/box3_splint_offen.png', [(base, '#C8C6BD'), (L('ref_servo_sg90'), '#2E6FB7'), (op, '#E8742A'), (line, '#E24B4A')],
        [('Servo dreht 60°: Splint ist aus der Schlaufe raus', (*lp(12, 130), 29.6), (-460, -80)), ('Schlaufe frei, Box fällt', (*lp(15), 45), (90, -90))],
        az=-130, el=35, dist=110, tgt=(92, 50, 26), title='Ausgelöst: Schlaufe rutscht nach oben aus dem Deckel')
+kl_up = kl.copy(); kl_up.apply_transform(trimesh.transformations.rotation_matrix(m_.radians(-35), [0, 1, 0], [33, 0, 34])); kl_up.apply_translation((-6, 0, 14))
+render('out/box3_schirmfach.png', [(base, '#C8C6BD'), (lid, '#B4B2A9'), (kl_up, '#E8742A'), (L('ref_antenne_sma'), '#2C2C2A')],
+       [('Schirmfach ca. 40 × 32 × 8 mm (für 30–40-cm-Nylonschirm)', (60, 45, 27), (60, -230)),
+        ('Schirmleinen hier festknoten (2 Löcher)', (53.25, 38, 25.2), (-460, -60)),
+        ('Klappe: 2 Rastnasen, 2 Löcher für Reißleine', (40, 38, 50), (-430, -120)), ('Rastrille', (53, 21.2, 33.3), (-160, 190))],
+       az=-70, el=48, dist=300, tgt=(50, 35, 22), title='Schirmfach offen: Schirm rein, Klappe drauf, Reißleine an die Ballonleine')
 print('ok')

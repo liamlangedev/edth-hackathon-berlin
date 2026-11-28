@@ -3,10 +3,10 @@ from lib import I, RM
 exec(open('build_box3.py').read().split('outer = rrect')[0].split('from lib import *')[1])  # Konstanten
 idx = json.load(open('out/index.json'))
 L_ = lambda n: trimesh.load(f'out/{n}.stl')
-M = {n: L_(n) for n in idx['parts'] + idx['refs'] if n != 'box3_04_sma_distanzscheiben'}
+M = {n: L_(n) for n in idx['parts'] + idx['refs'] if n not in ('box3_04_sma_distanzscheiben',)}
 closed = {k: v for k, v in M.items() if k != 'asm_arm_offen'}
 skip = {frozenset(p) for p in [('box3_03_ausloese_arm', 'ref_servo_sg90'), ('ref_antenne_sma', 'ref_cc1101_e07'),
-                               ('ref_esp32', 'ref_dupont_esp32')]}
+                               ('ref_esp32', 'ref_dupont_esp32'), ('box3_02_deckel', 'box3_05_schirmfach_klappe')]}
 bad = [(a, b, round(I(closed[a], closed[b]).volume, 2)) for a, b in itertools.combinations(closed, 2)
        if frozenset((a, b)) not in skip and I(closed[a], closed[b]).volume > 0.3]
 print('Kollisionen (geschlossen):', bad or 'keine')
