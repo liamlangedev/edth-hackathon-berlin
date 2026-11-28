@@ -4,9 +4,9 @@
 
 <!-- One sentence on what we build goes here once the challenge is clear. -->
 
-## Software review TODO
+## Software + CAD review
 
-See [`docs/software-review-todo.md`](docs/software-review-todo.md) for a code-based audit and prioritized lab-demo implementation checklist. It is based on the reviewed working branches, not on this older `main` scaffold.
+See [`docs/software-cad-review.md`](docs/software-cad-review.md) for the software/demo TODO and CAD/simulation review. Electronics is intentionally out of scope. This review is based on current working branches, not this older `main` scaffold.
 
 ## 🎯 Challenge
 
