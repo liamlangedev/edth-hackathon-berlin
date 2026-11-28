@@ -72,6 +72,22 @@ class WorkspaceTests(unittest.TestCase):
         reopened = Store(self.store.path)
         self.assertEqual(reopened.events(), [stored])
 
+    def test_wind_endpoint_uses_recorded_profile_offline(self):
+        with self.request("/api/wind?profile=wind-forecast-sample.json&hours=1&mode=float") as response:
+            data = json.load(response)
+        self.assertEqual(data["mode"], "float")
+        self.assertEqual(data["float_level"], 850)
+        self.assertTrue(data["track"])
+        self.assertEqual(data["provenance"]["model"], "icon_eu")
+
+    def test_flight_plan_requires_a_target_and_valid_profile(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.request("/api/flight-plan", {"lat": 52.5, "lon": 13.4})
+        self.assertEqual(caught.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.request("/api/wind?profile=../server.py")
+        self.assertEqual(caught.exception.code, 400)
+
     def test_work_prevents_lost_update(self):
         item = dict(kind="decision", status="open", title="Choose user", owner="", notes="Mentor input pending")
         saved = self.store.save_work(item)

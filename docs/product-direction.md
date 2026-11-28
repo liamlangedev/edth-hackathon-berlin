@@ -8,7 +8,7 @@ Ein großes, kostengünstiges lokales Mesh innerhalb eines Tages bereitstellen u
 
 Der vorgeschlagene Ausbringungsmechanismus vom Ballon gehört zum Konzept. Seine Besonderheit, Funktionsfähigkeit und sein praktischer Nutzen müssen noch dokumentiert und unabhängig bewertet werden. Die Bezeichnung „innovativ“ beschreibt bisher die Einschätzung des Teams.
 
-Die Plattform verbindet Stationsübersicht, beobachtete Netzwerktopologie, reale Nachrichten und Sensorwerte, Positionsinformationen mit Unsicherheit sowie dokumentierte Umwelt- und Winddaten. Ihre Planungsansicht soll Annahmen, Bestand, Aufgaben und Nachweise nachvollziehbar machen. Technische Ausbringungssteuerung und operative Platzierungsberechnungen werden in diesem Produktbrief nicht spezifiziert.
+Die Plattform verbindet Stationsübersicht, beobachtete Netzwerktopologie, reale Nachrichten und Sensorwerte, Positionsinformationen mit Unsicherheit sowie dokumentierte Umwelt- und Winddaten. Ihre Planungsansicht soll Annahmen, Bestand, Aufgaben und Nachweise nachvollziehbar machen. Die **Winddrift** gehört als eigenes Modul (`src/wind.py`) zur Plattform: aus öffentlichen Höhenwinddaten entsteht eine modellierte Flugspur und eine Auswahl möglicher Release-Zeitpunkte mit ausgewiesener Empfindlichkeitsbreite. Das Ergebnis ist Modellausgabe, keine garantierte Landeposition. Eine technische Ausbringungs-, Ventil- oder Abwurfsteuerung ist nicht Teil dieses Produktbriefs.
 
 ## Problemhypothese und Nutzen
 
@@ -70,7 +70,7 @@ Gesprächsergebnisse mit Datum, Rolle der befragten Person, konkretem Anwendungs
 - [ ] Festlegen, welche tatsächlichen Paketinformationen eine Topologiekante belegen können. Unbekannte Verbindungen bleiben unbekannt.
 - [ ] Geografische Position und Netzwerktopologie als unterschiedliche Informationen erklären. Jede Positionsangabe erhält Herkunft, Zeitpunkt und Unsicherheit.
 - [ ] Prüfen, was eine grobe Positionsschätzung für den ausgewählten Nutzer tatsächlich leistet. Ein Modellresultat allein bestätigt keine Endposition.
-- [ ] Für Wind- und Umweltdaten Quelle, Beobachtungszeit, örtlichen Bezug und Unsicherheit dokumentieren. Vor einer zusätzlichen Ansicht ihren konkreten Informationsnutzen benennen.
+- [ ] Für Wind- und Umweltdaten Quelle, Beobachtungszeit, örtlichen Bezug und Unsicherheit dokumentieren. Die Winddrift ist in `src/wind.py` umgesetzt; die Herkunft je Profil (Anbieter, Modell, Abrufzeit) wird mitgeführt.
 - [ ] Reale Sensorwerte einschließlich Einheit, Quelle, Mess- und Empfangszeit anzeigen, soweit diese Angaben verfügbar sind.
 - [ ] Quelle pausieren, Relais weiter melden lassen und anschließend einen verspäteten alten Datensatz empfangen. Prüfen, ob die Anzeige den tatsächlichen Informationsstand verständlich wiedergibt.
 - [ ] Bei fehlender Entstehungszeit „Alter der Quelldaten unbekannt“ darstellen. Neu empfangen und neu erzeugt haben unterschiedliche Bedeutungen.

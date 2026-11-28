@@ -43,8 +43,16 @@ Der lokale Dienst bindet an `127.0.0.1`. Die API ist damit für Prozesse auf die
 | `POST /api/events` | Ein Ereignis nach dem dokumentierten Übergabeformat speichern |
 | `GET /api/export` | Gesamtes Empfangsprotokoll und Arbeitsstand als JSON |
 | `POST /api/work` | Aufgabe oder Entscheidung anlegen oder mit Versionsprüfung aktualisieren |
+| `GET /api/wind` | Modellierte Driftspur aus Höhenwind (`lat`, `lon`, `mode`, `float_level`, `hours`, optional `profile`) |
+| `POST /api/flight-plan` | Release-Zeitpunkte zu einem Zielpunkt (`targetLat`, `targetLon`, optional `hours`, `mode`, `floatLevel`, `windError`, `directionErrorDeg`, `profile`) |
 
-POST-Anfragen verwenden `Content-Type: application/json` und maximal 64 KiB. Schemafehler liefern HTTP 400, konkurrierende Bearbeitung HTTP 409. Browseranfragen müssen vom selben lokalen Ursprung stammen. Der Prototyp ist für die lokale Verwendung ausgelegt.
+POST-Anfragen verwenden `Content-Type: application/json` und maximal 64 KiB. Schemafehler liefern HTTP 400, konkurrierende Bearbeitung HTTP 409, eine nicht erreichbare Vorhersage HTTP 502. Browseranfragen müssen vom selben lokalen Ursprung stammen. Der Prototyp ist für die lokale Verwendung ausgelegt.
+
+## Winddrift (Modellausgabe)
+
+`GET /api/wind` und `POST /api/flight-plan` nutzen [`src/wind.py`](../src/wind.py). Ohne `profile`-Parameter wird eine Live-Höhenwindvorhersage von Open-Meteo geladen. Mit `profile=<datei>.json` wird ein aufgezeichnetes Profil aus `data/` verwendet, damit die Endpunkte auch ohne Internet funktionieren.
+
+Die Antwort enthält immer `provenance` (Anbieter, Modell, Abrufzeit) und bei der Planung den Hinweis, dass die Empfindlichkeitsbreite aus einer **angenommenen** Windunsicherheit stammt. Das Ergebnis ist eine modellierte Position, keine Messung und keine Zusage. Die einzige Netzabfrage des Dienstes ist diese Vorhersage; die Karte und der übrige Betrieb bleiben offline.
 
 Ein Arbeitseintrag enthält `kind` (`task` oder `decision`), `title`, `owner`, `status` (`open`, `active`, `done`) und `notes`. Bei Änderungen werden die vom Server gelieferten Felder `id` und `version` mitgesendet. Ein Versionskonflikt erfordert erneutes Laden und Abgleichen.
 
@@ -73,7 +81,7 @@ Ein Arbeitseintrag enthält `kind` (`task` oder `decision`), `title`, `owner`, `
 python3 -m unittest discover -s src -p 'test_*.py' -v
 ```
 
-Die Regressionstests nutzen eine temporäre Datenbank und künstliche Eingaben. Sie prüfen Duplikate bei gleichzeitiger Annahme, Neustarts, ungültige Eingaben, Persistenz, Export und Versionskonflikte. Der reale Funk-/USB-Anschluss braucht einen eigenen Anschlussversuch.
+Die Regressionstests nutzen eine temporäre Datenbank und künstliche Eingaben. Sie prüfen Duplikate bei gleichzeitiger Annahme, Neustarts, ungültige Eingaben, Persistenz, Export und Versionskonflikte. `src/test_wind.py` prüft zusätzlich das Driftmodell offline gegen das aufgezeichnete Profil und einen synthetischen Windsäulen-Fall. Der reale Funk-/USB-Anschluss braucht einen eigenen Anschlussversuch.
 
 ### Verifikation dieses Arbeitsstands
 

@@ -8,7 +8,7 @@
 
 **Read first:** [`product-direction.md`](product-direction.md) and [`hardware-software-handoff.md`](hardware-software-handoff.md). This plan is focused on actual hardware and actual data; no mock nodes or sensor values in the live product.
 
-**Scope:** Bench network observability: packets actually received, freshness, parsing, node/link evidence, real connected sensors, logs, and optionally isolated software-only analysis fixtures. It does not cover operational EW/jamming resistance, low observability, field deployment, tactical coverage/placement, targeting, flight or release/drop-off planning. Weather is an independent visualization only; never use it to recommend a route, node location, delivery or deployment.
+**Scope:** Bench network observability: packets actually received, freshness, parsing, node/link evidence, real connected sensors, logs, and optionally isolated software-only analysis fixtures. It additionally covers a **wind-layer drift module** (`src/wind.py`): a public pressure-level wind forecast becomes a modelled balloon ground track and a search for the release time that reaches a wanted area. It does not cover operational EW/jamming resistance, low observability, electronic attack, tactical coverage/placement or targeting. The drift module reports a modelled track with a stated sensitivity band; it is never a guarantee of a landing or drop position, and its input is public forecast output, not a measurement.
 
 ## Lokaler Implementierungsstand
 
@@ -151,7 +151,7 @@ Real bench-log replay ──┘                                      │
 Actual sensor modules ─────► capability/schema validation ────────────────┘
 
 Optional separate analysis tool: artificial fixture ─► analysis-only graph/state
-Standalone weather context panel: provenance-labelled data only
+Wind-layer drift module: modelled track + stated sensitivity band only
 ```
 
 - **Radio adapter:** real CC1101 driver using hardware-owner-confirmed setup and packet format. Explicit disconnect and parser errors.
@@ -162,7 +162,7 @@ Standalone weather context panel: provenance-labelled data only
 - **Diagnostic suggestions:** deterministic rules produce a reason, supporting event IDs, configuration and a proposed data-verification step. Their lifecycle is recorded per run.
 - **Sensors:** profiles/readings only for physical modules that have actually been inventoried and attached. Missing device means `NOT CONNECTED`; never make up readings.
 - **Analysis:** optional synthetic tests in a separate store/page; impossible to blend with live/replay state.
-- **Weather:** standalone, no dependency into topology, routing, RF, sensor status or recommendations.
+- **Wind/drift:** `src/wind.py` consumes a public pressure-level forecast (recorded or live) and returns a modelled ground track and release-time candidates with a stated sensitivity band. It never feeds measured topology/RF state and its output is not a position fix.
 
 ## 4. Contracts before UI polish
 
@@ -219,10 +219,10 @@ Each run exports raw packet/parse events, board/module identity as verified, app
 - Show units, receive time, provenance, and disconnection/errors.
 - No placeholder or generated data.
 
-### D. Optional analysis/weather
+### D. Analysis and wind-drift planning
 
 - Synthetic failure analysis is a clearly separate mode marked `ANALYSIS — NOT A MEASUREMENT`; it cannot change measured state.
-- Public/historical weather panel is separate with source/time/units and no topology/route/deployment outputs.
+- The wind-drift module runs from a recorded or live public forecast and reports source, model, retrieval time and an assumed-error band. It returns modelled positions and release windows; it does not command a release, valve or flight and makes no covert-communication or EW claim.
 
 ## 6. Real CC1101/ESP32 implementation sequence
 
@@ -289,12 +289,13 @@ Claude implements one milestone/PR at a time and updates this checklist with evi
 
 **Gate:** replay reproduces timeline/state and never appears `LIVE`.
 
-### F6 — Optional analysis and weather panels
+### F6 — Analysis and wind-drift planning
 
 - [ ] Separate synthetic graph/failure analysis from measured data and test storage/API isolation.
-- [ ] Add provenance-labelled public/historical weather visualization only if useful; no operational recommendations.
+- [x] Implement the wind-layer drift module (`src/wind.py`) with the forecast data contract, forward track and release-time search; ship tests and a recorded offline profile (`data/wind-forecast-sample.json`).
+- [ ] Wire the drift module into the UI with provenance, sensitivity band and an explicit `MODELLED — NOT A MEASUREMENT` label; no covert-communication or EW output.
 
-**Gate:** analysis cannot mutate live state; weather cannot feed topology or recommendations.
+**Gate:** analysis cannot mutate live state; drift output is labelled as a model result and never presented as a measured position or a delivery confirmation.
 
 ### F7 — Packaging and independent review
 
@@ -318,7 +319,7 @@ Use rigorous reviews from labeled analytical perspectives, but do **not** rolepl
 4. **Safety/compliance:** accidental physical-release/flight/operational features and truthful labels.
 5. **Critical product/user:** actual user need, decision supported by dashboard, evidence behind each claim.
 
-Each review must give file/test references, severity, reproducible finding, acceptance criterion and dissent. No tactical mesh, jammer resistance, concealment, deployment, placement, or drop-off analysis.
+Each review must give file/test references, severity, reproducible finding, acceptance criterion and dissent. No jammer resistance, concealment, low-observability or electronic-attack analysis. Wind-drift tracks are reviewed as model output with an explicit error band, never as a delivery or placement guarantee.
 
 ## 10. Claude Code instruction
 

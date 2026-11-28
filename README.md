@@ -19,7 +19,7 @@ python3 src/server.py
 
 Unter <http://localhost:8765> öffnen. Enthalten sind USB-Empfang, Rohprotokoll, Sensoransicht, gemeldete Topologie, Export/Replay sowie Aufgaben und Entscheidungen. Die konkrete Hardwareanbindung muss mit dem laufenden Firmwarestand geprüft werden.
 
-[Startanleitung und API](docs/local-platform.md)
+[Startanleitung und API](docs/local-platform.md). Neu enthalten: [`src/wind.py`](src/wind.py) — Höhenwind-Driftmodell, das aus öffentlichen Druckflächen-Winden eine modellierte Ballonspur und Release-Zeitpunkte für einen Zielpunkt rechnet (offline testbar; Modellausgabe mit ausgewiesener Unsicherheit).
 
 ## Project plans
 

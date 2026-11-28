@@ -8,9 +8,23 @@ from contextlib import closing
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.error import URLError
+from urllib.parse import parse_qs, urlsplit
+
+import wind
 
 ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT.parent / "data"
+
+
+def recorded_profile(name):
+    """Load a recorded forecast from data/ by bare file name (offline path)."""
+    if not isinstance(name, str) or not name or "/" in name or "\\" in name or name.startswith("."):
+        raise ValueError("profile must be a plain file name inside data/")
+    path = DATA_DIR / name
+    if path.suffix != ".json" or not path.is_file():
+        raise ValueError("unknown recorded profile")
+    return wind.load_profile(str(path))
 
 
 def require_text(value, name, limit=200):
@@ -163,6 +177,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/export":
             return self.respond(200, {"schemaVersion": 1, "exportedAt": time.time(),
                                       "events": self.server.store.events(), "work": self.server.store.work()})
+        if path == "/api/wind":
+            return self.wind_track(parse_qs(urlsplit(self.path).query))
         assets = {"/": ("index.html", "text/html; charset=utf-8"),
                   "/app.js": ("app.js", "text/javascript; charset=utf-8"),
                   "/style.css": ("style.css", "text/css; charset=utf-8")}
@@ -185,13 +201,58 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(201, self.server.store.append(payload))
             if self.path == "/api/work":
                 return self.respond(200, self.server.store.save_work(payload))
+            if self.path == "/api/flight-plan":
+                return self.respond(200, self.flight_plan(payload))
             self.respond(404, {"error": "Not found"})
         except FileExistsError as error:
             self.respond(409, {"error": str(error)})
         except (ValueError, TypeError, OverflowError) as error:
             self.respond(400, {"error": str(error)})
+        except (URLError, OSError) as error:
+            self.respond(502, {"error": f"Forecast unavailable: {error}"})
         except sqlite3.Error:
             self.respond(503, {"error": "Database unavailable; event was not acknowledged"})
+
+    def profile_for(self, params, defaults):
+        """Live forecast by coordinate, or a recorded profile for offline use."""
+        if params.get("profile"):
+            return recorded_profile(params["profile"][0])
+        return wind.fetch_profile(float(params.get("lat", [defaults[0]])[0]),
+                                  float(params.get("lon", [defaults[1]])[0]))
+
+    def wind_track(self, query):
+        try:
+            profile = self.profile_for(query, (52.52, 13.41))
+            result = wind.simulate(
+                profile, mode=query.get("mode", ["float"])[0],
+                float_level=int(query.get("float_level", [850])[0]),
+                duration_s=float(query.get("hours", [3.0])[0]) * 3600.0,
+                rise_m_per_min=float(query.get("rise_m_per_min", [300.0])[0]))
+        except (ValueError, TypeError) as error:
+            return self.respond(400, {"error": str(error)})
+        except (URLError, OSError) as error:
+            return self.respond(502, {"error": f"Forecast unavailable: {error}"})
+        return self.respond(200, {"provenance": profile["provenance"], **result})
+
+    def flight_plan(self, payload):
+        if not isinstance(payload, dict):
+            raise ValueError("flight plan must be an object")
+        for key in ("targetLat", "targetLon"):
+            if key not in payload:
+                raise ValueError(f"{key} is required")
+        if payload.get("profile"):
+            profile = recorded_profile(payload["profile"])
+        else:
+            profile = wind.fetch_profile(float(payload.get("lat", 52.52)),
+                                         float(payload.get("lon", 13.41)))
+        plan = wind.plan_release(profile, (float(payload["targetLat"]), float(payload["targetLon"])),
+                                 mode=payload.get("mode", "float"),
+                                 float_level=int(payload.get("floatLevel", 850)),
+                                 arrival_s=float(payload.get("hours", 3.0)) * 3600.0,
+                                 rise_m_per_min=float(payload.get("riseMetersPerMinute", 300.0)),
+                                 wind_error=float(payload.get("windError", 0.15)),
+                                 direction_error_deg=float(payload.get("directionErrorDeg", 10.0)))
+        return {"provenance": profile["provenance"], **plan}
 
 
 def main():

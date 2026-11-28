@@ -6,9 +6,26 @@ Entwickle den vorhandenen lokalen Prototyp zu einer überprüfbaren Plattform f�
 
 Die Nutzerklärung fordert Karte, Topologie, grobe Positionsangaben, Vorschläge und eine nachvollziehbare Erfolgsprüfung. Die Erfolgseinheit ist eine Station, deren Informationen für den vereinbarten Nutzerauftrag brauchbar sind. Das Projektziel „viele günstige Stationen innerhalb eines Tages“ wird mit gezähltem Sollbestand, dokumentiertem Arbeitsaufwand und einem definierten Abnahmezeitpunkt überprüfbar.
 
-Dieser Auftrag konkretisiert die Sensorplattform und diagnostische Hinweise. Technische Flug-, Ventil-, Abwurf- und militärische Ausbringungsoptimierung liegen außerhalb dieses Arbeitsauftrags.
+Dieser Auftrag konkretisiert die Sensorplattform und diagnostische Hinweise. Die Winddrift- und Release-Zeitplanung ist bereits als Modul `src/wind.py` mit Tests und API umgesetzt (siehe unten und [Lokaler Start](local-platform.md)); eine technische Ausbringungs-, Ventil- oder Abwurfsteuerung liegt außerhalb dieses Arbeitsauftrags.
 
 **Erster Nutzerauftrag als Arbeitsannahme:** Eine zweite Person übernimmt einen laufenden Sensorversuch. Sie erkennt, welche erwarteten Messstellen keine brauchbaren aktuellen Daten liefern, versteht den Ortsbezug und findet den jeweiligen Beleg. Diese Annahme ist nach einem Mentorengespräch zu aktualisieren. Die notwendige Datenhaltung und die Fehlerkorrekturen können schon vorher umgesetzt werden.
+
+## Winddrift und Release-Zeitplanung (umgesetzt)
+
+`src/wind.py` ist ein reines Standardbibliothek-Modul. Es liest eine öffentliche Höhenwindvorhersage (Open-Meteo, Druckflächen 1000/925/850/700/500 hPa), normalisiert sie in einen Profilvertrag mit Herkunft (Anbieter, Modell, Abrufzeit) und rechnet daraus:
+
+- `simulate` – eine modellierte Boden- und Höhenspur (`float` auf einer Druckfläche oder `lift` mit Steigrate).
+- `plan_release` – eine Auswahl von Start-/Release-Zeitpunkten, sortiert nach Abstand zum Zielpunkt, samt Empfindlichkeitsbreite aus einer **angenommenen** Windunsicherheit.
+
+Der Netzzugriff liegt ausschließlich in `fetch_profile`. Modell und Tests laufen offline gegen das aufgezeichnete Profil `data/wind-forecast-sample.json`. Die Ausgabe ist Modellausgabe, keine Messung und keine garantiere Landeposition. Das Modul enthält keine Sende-, Ventil-, Abwurf- oder Störfunktion.
+
+```bash
+# Offline-Spur aus aufgezeichnetem Profil
+python3 src/wind.py --profile data/wind-forecast-sample.json --mode float --float-level 850 --hours 2
+
+# Release-Zeitpunkte für einen Zielpunkt (Live-Vorhersage)
+python3 src/wind.py --lat 52.52 --lon 13.41 --target-lat 52.7 --target-lon 14.4 --hours 4
+```
 
 ## Ausgangspunkt und Quellen im Repository
 
