@@ -4,6 +4,10 @@
 
 <!-- One sentence on what we build goes here once the challenge is clear. -->
 
+## Software review TODO
+
+See [`docs/software-review-todo.md`](docs/software-review-todo.md) for a code-based audit and prioritized lab-demo implementation checklist. It is based on the reviewed working branches, not on this older `main` scaffold.
+
 ## 🎯 Challenge
 
 _To be filled in at kickoff: which track / challenge, the problem statement, and what the judges look for._
