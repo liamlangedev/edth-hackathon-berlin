@@ -18,16 +18,16 @@ def cyly(r, y0, y1, cx=0, cz=0, sec=48):
     m.apply_transform(RM(-math.pi / 2, [1, 0, 0])); m.apply_translation((cx, (y0 + y1) / 2, cz)); return m
 
 WALL, BACK, LIDT = 2.0, 2.0, 2.0
-IW, IH, ID = 66.0, 120.0, 26.0
+IW, IH, ID = 66.0, 120.0, 44.0                   # tiefer: Pins + DuPont-Stecker zeigen zur OLED-Seite (vorn)
 W, HH = IW + 2 * WALL, IH + 2 * WALL            # 70 x 124
 DEP = BACK + ID                                    # Oberkante Unterteil (vorn offen)
 RC = 5.0
 X0, Y0 = WALL, WALL
 # Bauteile
-BOARD = (X0 + 2.0, Y0 + 3.0, 29.0, 113.0, 17.0)   # TTGO ESP32 + 18650 + OLED (x, y, Breite, Laenge, Hoehe)
+BOARD = (X0 + 2.0, Y0 + 3.0, 29.0, 113.0, 20.0)   # TTGO ESP32 + 18650 + OLED: Akkuhalter hinten (20 mm), Platine, vorn OLED + Pins
 OLED = (BOARD[0] + BOARD[2] / 2, BOARD[1] + 0.55 * BOARD[3])   # Annahme: Display etwa mittig auf dem Board
 CC = (X0 + 41.0, 15.0, 30.0)                      # CC1101 E07: x-Mitte, Breite, Laenge (senkrecht, SMA oben)
-SMA_Z = BACK + 12.0
+SMA_Z = BACK + 16.0
 CC_Y1 = HH - WALL - 2.05                           # Oberkante Modulplatine (SMA-Flansch liegt an der Deckwand)
 CAP = (X0 + 41.0, 52.0, 8.2, 30.0)                # Kondensator 4700 uF/16 V: x, y-Mitte, Radius, Laenge (liegend)
 CAP_Z = BACK + 9.0
@@ -49,7 +49,8 @@ for yy in (ky - kl / 2 + 4, ky + kl / 2 - 4):                                   
     cr = D(cr, [box(kx - kr - 3, kx + kr + 3, yy - 0.8, yy + 0.8, BACK + 0.6, BACK + 2.2)])                 # Kabelbinder
     f.append(cr)
 base = U([base] + f)
-cut = [box(bx + 2, bx + bw - 2, -1, WALL + 0.5, BACK + 2, BACK + 16),                                       # USB + Schalter unten
+cut = [box(bx + 1, bx + bw - 1, -1, WALL + 0.5, BACK + 8, BACK + 32),                                       # USB-Ende unten (USB + Schalter)
+       box(-1, WALL + 0.5, by + 1, by + 24, BACK + 15, BACK + 29),                                              # Schalter ON/OFF seitlich unten links
        cyly(3.3, HH - WALL - 1.5, HH + 1, cx=cx, cz=SMA_Z, sec=40)]                                          # SMA durch die Deckwand
 SNAP_Y = (32.0, 92.0); Z_C = DEP - 4.2
 for ys in SNAP_Y:
@@ -76,7 +77,7 @@ for ys in SNAP_Y:
         hooks.append(box(*sorted((xs, xs - d * 1.2)), ys - 5.0, ys + 5.0, DEP - 6.5, DEP + 0.01))
         hooks.append(hull([(x, y, z) for y in (ys - 4.0, ys + 4.0) for (x, z) in ((xs - d * 0.3, DEP - 6.5), (xs + d * 0.8, Z_C - 0.35), (xs + d * 0.8, Z_C - 0.05), (xs - d * 0.3, Z_C - 0.05))]))
 lid = U([lid] + hooks)
-WIN = (OLED[0] - 13.0, OLED[1] - 16.0, OLED[0] + 13.0, OLED[1] + 16.0)                                       # 26 x 32 mm (Lage-Toleranz)
+WIN = (OLED[0] - 13.0, OLED[1] - 20.0, OLED[0] + 13.0, OLED[1] + 20.0)                                       # 26 x 40 mm (Lage noch nicht vermessen)
 lid = D(lid, [ext(rrect(*WIN, 2.0), DEP - 1, DEP + LIDT + 1)])
 
 # ---------------- Halter: V-Nut fuer Stangen 15-40 mm, 2 Klett-Schlitze, 1/4"-Stativmutter
@@ -102,7 +103,10 @@ halter = D(U([halter, blk]), [cyly(3.4, hy0 - 1, hy0 + 15, cx=W / 2, cz=-HT - 6.
 
 # ---------------- Referenzen
 refs = {
- 'ref_ttgo_18650_oled': U([box(bx, bx + bw, by, by + bl, BACK, BACK + bh), box(OLED[0] - 13, OLED[0] + 13, OLED[1] - 9, OLED[1] + 9, BACK + bh, BACK + bh + 1.5)]),
+ 'ref_ttgo_18650_oled': U([box(bx + 3, bx + bw - 3, by + 20, by + bl - 22, BACK, BACK + bh), box(bx, bx + bw, by, by + bl, BACK + bh, BACK + bh + 1.6),
+                          box(OLED[0] - 13, OLED[0] + 13, OLED[1] - 9, OLED[1] + 9, BACK + bh + 1.6, BACK + bh + 4.5)]),
+ 'ref_pins_dupont': U([box(bx + 0.5, bx + 3.0, by + 25, by + bl - 10, BACK + bh + 1.6, BACK + bh + 1.6 + 20.0),
+                       box(bx + bw - 3.0, bx + bw - 0.5, by + 25, by + bl - 10, BACK + bh + 1.6, BACK + bh + 1.6 + 20.0)]),
  'ref_cc1101_e07_sma': U([box(cx - cw / 2, cx + cw / 2, CC_Y1 - cl, CC_Y1, SMA_Z - 0.8, SMA_Z + 0.8), box(cx - 4.75, cx + 4.75, CC_Y1, CC_Y1 + 1.0, SMA_Z - 4.75, SMA_Z + 4.75),
                          cyly(3.17, CC_Y1 + 1.0, HH + 6.0, cx=cx, cz=SMA_Z, sec=32)]),
  'ref_antenne_433': U([cyly(4.6, HH + 0.5, HH + 10.0, cx=cx, cz=SMA_Z, sec=6), cyly(4.0, HH + 10.0, HH + 180.0, cx=cx, cz=SMA_Z, sec=24)]),

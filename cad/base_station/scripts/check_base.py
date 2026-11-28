@@ -3,7 +3,7 @@ from lib import I, U
 Ld = lambda n: trimesh.load(f'out/{n}.stl')
 ix = json.load(open('out/index.json'))
 M = {n: Ld(n) for n in ix['parts'] + ix['refs']}
-skip = {frozenset(p) for p in [('ref_cc1101_e07_sma', 'ref_antenne_433'), ('ref_stativschraube', 'base_03_halter'), ('base_01_gehaeuse', 'ref_cc1101_e07_sma')]}
+skip = {frozenset(p) for p in [('ref_cc1101_e07_sma', 'ref_antenne_433'), ('ref_stativschraube', 'base_03_halter'), ('base_01_gehaeuse', 'ref_cc1101_e07_sma'), ('ref_ttgo_18650_oled', 'ref_pins_dupont')]}
 bad = [(a, b, round(I(M[a], M[b]).volume, 2)) for a, b in itertools.combinations(M, 2) if frozenset((a, b)) not in skip and I(M[a], M[b]).volume > 0.3]
 print('Kollisionen:', bad or 'keine')
 g, l, h = M['base_01_gehaeuse'], M['base_02_frontdeckel'], M['base_03_halter']

@@ -4,15 +4,15 @@ Für: TTGO/Wemos **ESP32 (ESP-WROOM-32) mit 18650-Akkuhalter und 0,96"-OLED** (a
 
 | Datei | Inhalt | Zeit / Filament |
 |---|---|---|
-| gcode/MK4S_06_Base_Station.bgcode | Gehäuse, Frontdeckel, Halter (eine Platte) | 2 h 14 min, 100 g |
-| gcode/MK4S_HF04_Base_Station.bgcode | dasselbe für 0,4er Düse | 2 h 06 min, 84 g |
-| 3mf/Base_Station_MK4S_06.3mf, Base_Station_MK4S_HF04.3mf | PrusaSlicer-Projekte | |
+| gcode/MK4S_HF04_Base_Station.bgcode | Gehäuse, Frontdeckel, Halter (eine Platte, 0,4er Düse) | 2 h 18 min, 99 g |
+| 3mf/Base_Station_MK4S_HF04.3mf | PrusaSlicer-Projekt | |
 
-Gehäuse außen 73 × 127 × 28 mm, Crate-Stil. Druck ohne Stützen (Gehäuse Rückwand aufs Bett, Deckel Front aufs Bett, Halter flach).
+Gehäuse außen 73 × 127 × 46 mm, Crate-Stil. Druck ohne Stützen (Gehäuse Rückwand aufs Bett, Deckel Front aufs Bett, Halter flach).
 
 ## Aufbau
-- **Senkrecht**, Antenne oben. Board liegt mit dem 18650-Halter auf der Rückwand (Führungen + Anschlag oben), **USB und Schalter zeigen nach unten** (Öffnung 25 × 14 mm in der Bodenwand).
-- **OLED-Fenster** 26 × 32 mm im Frontdeckel. Lage angenommen (Display etwa mittig auf dem Board) → bitte prüfen, ich verschiebe es sonst.
+- **Senkrecht**, Antenne oben. Board liegt mit dem 18650-Halter auf der Rückwand (Führungen + Anschlag oben), **USB zeigt nach unten** (Öffnung 27 × 24 mm in der Bodenwand), **ON/OFF-Schalter** durch einen Schlitz seitlich unten links.
+- Nach Foto angepasst: Die Stiftleisten zeigen zur OLED-Seite (vorn) → innen 44 mm tief, damit DuPont-Stecker auf die Pins passen (20 mm über der Platine).
+- **OLED-Fenster** 26 × 40 mm im Frontdeckel. Lage angenommen (Display etwa mittig auf dem Board) → bitte prüfen, ich verschiebe es sonst.
 - **CC1101** steht senkrecht neben dem Board: unteres Ende im U-Schlitz, **SMA durch die 3 mm verstärkte Deckwand, Antennenmutter klemmt das Modul.** Einsetzen: SMA zuerst schräg ins Loch, dann unteres Ende in den Schlitz schwenken.
 - **Kondensator** liegt in einer Wiege unter dem CC1101, mit Kabelbinder.
 - **Frontdeckel** rastet mit 4 Schnapphaken in Wandfenster (öffnen: Haken durch die Fenster eindrücken).
