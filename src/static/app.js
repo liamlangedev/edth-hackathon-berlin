@@ -237,6 +237,7 @@
       if (seq < appliedSeq || runId !== S.runId || at !== S.at) return;
       appliedSeq = seq;
       S.summary = data;
+      S.summaryViewAt = at;
       S.fetchedMs = S.lastOkMs = Date.now();
       S.serverDown = false;
     } catch (error) {
@@ -451,6 +452,7 @@
   let atTimer = null;
   function setAt(value, immediate) {
     S.at = value;
+    if (S.tab === "karte") renderMapExport();
     clearTimeout(atTimer);
     renderHeader();
     renderTimeBar();
@@ -746,8 +748,40 @@
     };
   }
 
+  function renderMapExport() {
+    const isTest = run()?.mode === "test";
+    const s = S.summary;
+    const ready = isTest && s?.run?.id === S.runId && S.summaryViewAt === S.at;
+    $("mapExport").hidden = !isTest;
+    $("mapExportDownload").disabled = !ready;
+    $("mapExportStatus").textContent = ready
+      ? `Kartenstand: ${clock(s.at)}. Koordinaten vor Weitergabe prüfen.`
+      : "Warte auf den gewählten Kartenstand …";
+    return ready ? s : null;
+  }
+
+  async function downloadMapSnapshot() {
+    const s = renderMapExport();
+    if (!s) return;
+    try {
+      const data = await api(`/api/runs/${s.run.id}/map.geojson?at=${encodeURIComponent(s.at)}`);
+      if (data?.type !== "FeatureCollection") throw new Error("Kein gültiger Kartenexport empfangen");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/geo+json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `testkarte-${s.run.id}.geojson`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      showError(`Kartenexport fehlgeschlagen: ${error.message}`);
+    }
+  }
+
   function renderMapTab() {
     ensureMap();
+    renderMapExport();
     const s = S.summary;
     const stations = s ? s.stations : [];
     const info = S.mapInfo;
@@ -2184,6 +2218,7 @@
     // map
     $("layerLinks").addEventListener("change", renderMapTab);
     $("layerDrift").addEventListener("change", renderMapTab);
+    $("mapExportDownload").addEventListener("click", downloadMapSnapshot);
     $("posPick").addEventListener("click", () =>
       startPick("Auf die Karte klicken, um die Koordinate zu übernehmen.", (lat, lon) => {
         const f = $("posForm").elements;

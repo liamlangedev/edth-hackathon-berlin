@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 import domain
 import wind
 from domain import require_text, validate_event  # noqa: F401  (public, used by older callers)
+from map_snapshot import build_map_snapshot
 from store import Conflict, NotFound, Store
 
 ROOT = Path(__file__).resolve().parent
@@ -160,6 +161,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {"run": self.store.run(run_id), "configVersions": self.store.config_versions(run_id)})
             if m := re.fullmatch(r"/api/runs/(\d+)/summary", path):
                 return self.respond(200, self.store.summary(int(m[1]), at=parse_at(q("at"))))
+            if m := re.fullmatch(r"/api/runs/(\d+)/map\.geojson", path):
+                run_id = int(m[1])
+                if self.store.run(run_id)["mode"] != "test":
+                    return self.respond(403, {"error": "Kartenexport ist nur für stationäre Testläufe verfügbar."})
+                state = self.store.summary(run_id, at=parse_at(q("at")), persist_hints=False)
+                return self.respond(200, build_map_snapshot(state), "application/geo+json")
             if m := re.fullmatch(r"/api/runs/(\d+)/journal", path):
                 before = q("before")
                 return self.respond(200, self.store.journal(int(m[1]), before=int(before) if before else None,

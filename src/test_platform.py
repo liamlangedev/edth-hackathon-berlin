@@ -681,6 +681,54 @@ class Phase4MapAndLinks(HttpBase):
         journal = self.call(f"/api/runs/{run}/journal?limit=50")
         self.assertNotIn(linked["id"], [e["id"] for e in journal["events"]])
 
+    def test_test_map_export_projects_the_selected_snapshot_without_private_fields(self):
+        run = self.store.create_run({"name": "private-run-name", "mode": "test", "config": {
+            "expectedStations": [{"id": sid} for sid in ("private-a", "private-b", "private-c")],
+        }}, now=self.T)["id"]
+        for station, lat, lon, source in (("private-a", 0, 0, "manual"),
+                                          ("private-b", 1, 2, "survey"),
+                                          ("private-c", 3, 4, "external-estimate")):
+            self.store.add_position({"runId": run, "station": station, "lat": lat, "lon": lon,
+                                     "source": source, "note": "private-note"}, now=self.T + 1)
+        self.send(telemetry("private-a", 1, self.T + 2,
+                            reportedPath=["private-a", "private-b", "private-c"]), self.T + 2, runId=run)
+        self.store.add_position({"runId": run, "station": "private-b", "lat": 5, "lon": 6,
+                                 "source": "survey"}, now=self.T + 20)
+        path = f"/api/runs/{run}/map.geojson?at={self.T + 10}"
+        with mock.patch.object(self.store, "sync_hints") as sync:
+            with urllib.request.urlopen(self.url + path, timeout=5) as response:
+                self.assertEqual(response.headers.get_content_type(), "application/geo+json")
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                raw = response.read().decode()
+            # Downloading the current view must also leave hint history untouched.
+            with urllib.request.urlopen(self.url + path.split("?", 1)[0], timeout=5) as response:
+                self.assertEqual(response.status, 200)
+            sync.assert_not_called()
+        self.assertNotIn("private-", raw)
+        result = json.loads(raw)
+        self.assertEqual(result["type"], "FeatureCollection")
+        self.assertEqual(result["snapshotAt"], self.T + 10)
+        self.assertEqual(result["mode"], "test")
+        first, second, line = result["features"]
+        self.assertEqual(first["geometry"], {"type": "Point", "coordinates": [0, 0]})
+        self.assertEqual(second["geometry"]["coordinates"], [2, 1])
+        self.assertEqual(line["geometry"], {"type": "LineString", "coordinates": [[0, 0], [2, 1]]})
+        self.assertEqual(line["properties"]["fromStation"], first["properties"]["station"])
+        self.assertEqual(line["properties"]["toStation"], second["properties"]["station"])
+        self.assertEqual(line["properties"]["evidenceCount"], 1)
+
+    def test_test_map_export_rejects_live_and_cross_origin_requests(self):
+        live = self.run_with([])
+        test = self.store.create_run({"name": "Testkarte", "mode": "test"})["id"]
+        self.assertEqual(self.status_of(f"/api/runs/{live}/map.geojson")[0], 403)
+        path = f"/api/runs/{test}/map.geojson"
+        self.assertEqual(json.loads(self.call(path))["features"], [])
+        self.assertEqual(self.status_of(path + "?at=invalid")[0], 400)
+        self.assertEqual(self.status_of("/api/runs/999999/map.geojson")[0], 404)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.call(path, headers={"Origin": "https://example.org"})
+        self.assertEqual(caught.exception.code, 403)
+
     def test_map_background_missing_is_an_explicit_state(self):
         with mock.patch.object(server, "MAP_DIR", Path(self.temp.name) / "nomap"):
             data = self.call("/api/map")

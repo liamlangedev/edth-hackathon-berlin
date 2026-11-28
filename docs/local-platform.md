@@ -126,6 +126,7 @@ POST verwendet `Content-Type: application/json`. Grenzen: 64 KiB, Läufe/Konfigu
 | `GET /api/runs/<id>/summary?at=` | Gesamtzustand zum Zeitpunkt `at` (Epoch oder ISO, Standard jetzt). Nur bei „jetzt“ wird der Hinweisverlauf fortgeschrieben |
 | `GET /api/runs/<id>/journal?before=&limit=&q=&station=&kind=` | Rohereignisse neueste zuerst, stabiler Cursor `before` |
 | `GET /api/runs/<id>/positions` · `POST /api/positions` | Positionsbeobachtungen (`station`, `lat`/`lon` oder `area`, `source` manual/survey/reported/external-estimate, `accuracyM`, `observedAt`, `note`) |
+| `GET /api/runs/<id>/map.geojson[?at=]` | Schreibgeschützter Kartenstand eines Testlaufs; GeoJSON mit Punkten und gemeldeten Verbindungen. `at` wie bei `summary`. Live- und Archivläufe erhalten `403`. |
 | `GET /api/runs/<id>/hints` · `POST /api/hints/<id>/ack` | Hinweisverlauf / Bestätigung (`by`, `note`) |
 | `POST /api/sessions` · `/api/sessions/<id>/alive` · `/end` | Erfassungssitzung beginnen (`adapter`, `baud`, `runId`), Lebenszeichen, Ende (`reason`) |
 | `GET /api/runs/<id>/export[?work=1]` | Gestreamter Export aus einem Datenbank-Lesestand (`snapshot.maxEventId`). Aufgaben/Teamnotizen nur mit `work=1` |
@@ -137,6 +138,12 @@ POST verwendet `Content-Type: application/json`. Grenzen: 64 KiB, Läufe/Konfigu
 | `POST /api/drift-runs` · `GET /api/drift-runs` | Driftspur und optional Release-Kandidaten berechnen und als Artefakt speichern; bei fehlendem Netz Rückfall auf `data/wind-forecast-sample.json` mit `fallback`-Angabe |
 | `GET /api/profiles` | Aufgezeichnete Windprofile in `data/` |
 | `GET /api/map` · `GET /map/<bild>` | Offline-Kartenhintergrund laut `data/map/map.json` oder ausdrücklicher Fehlerzustand |
+
+### Kartenstand eines Testlaufs exportieren
+
+Unter **Karte → Testkarte als GeoJSON speichern** den angezeigten Stand herunterladen. Beim Wechsel des Betrachtungszeitpunkts wartet der Button auf den passenden Kartenstand. Der Server wertet denselben Betrachtungszeitpunkt wie in der Karte erneut aus. Nachträglich eingegangene Aufzeichnungen können diese Auswertung ändern. Der Export schreibt keine Hinweise und benötigt keinen Netzwerkdienst außerhalb des Laptops.
+
+Enthalten sind Stationspunkte (`[Länge, Breite]`) mit Herkunft, Genauigkeit und Beobachtungszeit sowie gemeldete Verbindungslinien, sofern beide Endpunkte enthalten sind. Extern geschätzte Positionen, Modellspuren, Rohereignisse, Namen und Notizen werden nicht exportiert. Stationskennungen werden pro Datei durch Aliase ersetzt. **Die Koordinaten bleiben unverändert und sind nicht anonymisiert.** Die Linien belegen keine Funkabdeckung oder aktuelle Erreichbarkeit. Der GeoJSON-Export ist kein Lauf-Backup und wird nicht über „Log öffnen“ importiert.
 
 ### Offline-Kartenhintergrund
 
