@@ -1,6 +1,6 @@
 # 433 MHz alarm chain with ACK: 3 ESP boards (EDTH Berlin)
 
-**Status: working (28 Nov 2026).** A sound is detected on node 1, node 2 confirms and forwards it, node 3 (base station) confirms and prints it on the serial monitor.
+**Status: working (28 Nov 2026).** A sound is detected on node 1, node 2 confirms and forwards it, node 3 (base station) confirms it, prints it on the serial monitor, and (web version) shows it on a web page with a history.
 
 ```mermaid
 flowchart LR
@@ -9,6 +9,7 @@ flowchart LR
   B -- "DATA forwarded" --> C["Node 3<br/>TTGO ESP32 base station"]
   C -- "ACK" --> B
   C --> D["USB serial monitor"]
+  C -. "web version" .-> E["Web page in Chrome<br/>(same Wi-Fi)"]
 ```
 
 ## What each node does
@@ -17,9 +18,34 @@ flowchart LR
 |---|---|---|
 | 1 | NodeMCU (ESP8266) + CC1101 + sound sensor | Watches the sound level on A0. Above the threshold it sends a numbered message and waits for an ACK from node 2. Up to 5 tries. Prints `CONFIRMED` or `NOT CONFIRMED`. |
 | 2 | ESP32 Dev Module + CC1101 | Accepts DATA only from node 1. Sends an ACK back, then forwards the message to node 3 and waits for its ACK (up to 5 tries). Prints `TAKEN`, then `FORWARDED: base station took it`. |
-| 3 | TTGO ESP32 + CC1101 | Accepts DATA only from node 2. Sends an ACK back, keeps the last request and prints it on the serial monitor (`REQUEST from node 2 ...`). No Wi-Fi, no web server. |
+| 3 | TTGO ESP32 + CC1101 | Accepts DATA only from node 2. Sends an ACK back, keeps the last request and prints it on the serial monitor (`REQUEST from node 2 ...`). Serial-only version: no Wi-Fi. The web version (see below) also serves a web page. |
 
 A repeated message is ACKed again but not counted twice. If node 2 took a message but could not forward it, a repeat from node 1 makes node 2 try to forward it again.
+
+## Base station web page (node 3, web version)
+
+The sketch `433MHz_BASE_STATION_WEB/` is the serial base station plus a small web page. It **joins your existing Wi-Fi** (it does not make its own hotspot) and shows the same information as the serial monitor.
+
+What the page shows (it refreshes every 2 seconds):
+
+- requests taken and running time
+- the last alarm: node, sound number, value, RSSI, LQI
+- a table with the last 10 requests, newest first
+
+How to use it:
+
+1. Open `433MHz_BASE_STATION_WEB.ino` and set your Wi-Fi name and password in `HOME_SSID` and `HOME_PASSWORD`. **Do not commit your real Wi-Fi password.** The sketch in this repo has placeholders.
+2. Use a **2.4 GHz** network. The ESP32 does not connect to 5 GHz.
+3. Flash node 3 (TTGO). Open the serial monitor at 115200 baud. It prints `Wi-Fi connected. Open this in Chrome: http://<IP>`.
+4. Open that address in Chrome on a computer or phone on the same Wi-Fi.
+5. Make a sound near the sensor. A new row appears on the page.
+
+Notes:
+
+- The IP address can change after each restart (opening the serial monitor restarts the ESP32). Read it again from the monitor.
+- If the Wi-Fi is lost, the board retries every 10 seconds. The radio keeps working while it waits.
+- Tested on 28 Nov 2026 with the Windows Mobile Hotspot of the PC (addresses 192.168.137.x).
+- The serial-only sketch `433MHz_BASE_STATION_ESP32/` stays as the safe backup. It has no Wi-Fi code.
 
 ## Hardware
 
@@ -125,7 +151,8 @@ The base station received 14 requests (`total=14`), with RSSI about -24 to -28 d
 
 - `433MHz_TRANSMITTER_SOUND_ACK/`: node 1, sound-triggered sender with ACK retries (NodeMCU)
 - `433MHz_RECEIVER_ACK/`: node 2, receiver that ACKs node 1 and forwards to node 3 (ESP32)
-- `433MHz_BASE_STATION_ESP32/`: node 3, base station that ACKs node 2 and prints the request (TTGO)
+- `433MHz_BASE_STATION_ESP32/`: node 3, base station that ACKs node 2 and prints the request (TTGO). Serial only, working backup.
+- `433MHz_BASE_STATION_WEB/`: node 3, same as above plus a web page on your Wi-Fi (TTGO). Set your own Wi-Fi name and password first.
 - `two-board-version/`: the first, simpler version (transmitter, receiver without forwarding). It worked on 28 Nov 2026 and is kept as a backup.
 
 ## How to run
@@ -140,4 +167,6 @@ The base station received 14 requests (`total=14`), with RSSI about -24 to -28 d
 - `Radio start failed, code -2`: the CC1101 does not answer on SPI. Check the radio power first (3.3 V, no big series resistor), then GND, CSN, MISO and the other wires.
 - On the ESP32, `analogReadMilliVolts` returned 0 on the TTGO. Use the raw `analogRead` value.
 - Before connecting AO to A0 on the NodeMCU, check that its A0 has a voltage divider. Without one, A0 takes only about 1 V.
-- An earlier version of the base station served a Wi-Fi web page. It was removed: the base station now only prints on the serial monitor.
+- The base station exists in two versions: serial only (`433MHz_BASE_STATION_ESP32`) and with a web page (`433MHz_BASE_STATION_WEB`). Both use the same radio code and the same pins. Flash the serial one if you do not need Wi-Fi.
+- Wi-Fi passwords never go to GitHub. Keep them only in your local copy of the sketch.
+- Arduino IDE tip: for three boards, open three IDE windows (File > Open Recent opens a sketch in a new window). A new window starts on the last used port, so set Tools > Port for each one, then open its serial monitor.
