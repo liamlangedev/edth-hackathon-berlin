@@ -2,6 +2,9 @@
 
 Operator UI (simulated data). Run: `cd src/dashboard && python3 -m http.server 5190`, then open http://localhost:5190 in Chrome.
 
-- Data comes from `sim.js`; `serial.js` (`?src=serial`) is an untested Web Serial stub with the same interface. Modelling assumptions are in `config.js`.
+- Data comes from `sim.js`; `serial.js` (`?src=serial`) is an untested Web Serial stub with the same interface. Modelling assumptions and thresholds are in `config.js`.
 - Deploy: `D` (or DEPLOY, or right-click the map) → pick unit (`1`–`9`, chip, or list) → click map → `Enter` to confirm, `Esc` to cancel.
-- Map: drag to pan, wheel / pinch / double-click to zoom, `+` `-`, arrow keys, `F` to fit the sector. Double-click a unit in the list to centre on it.
+- AO: `A` (or SET AO) → click the corner points → `Enter`, double-click or the first point closes it. Coverage is rated only inside the AO; it is kept in the browser (localStorage).
+- Map: drag to pan, wheel / pinch / double-click to zoom, `+` `-`, arrow keys, `F` to fit the AO. Double-click a unit in the list to centre on it. Satellite imagery (Esri World Imagery) needs internet; offline the plain MGRS grid map is shown.
+- Export: EXPORT downloads units, AO and coverage as CoT XML (TAK), GeoJSON or KML.
+- Live feed to TAK: `python3 src/dashboard/bridge/cot_bridge.py`, then switch FEED on. Units go out as CoT on UDP multicast 239.2.3.1:6969 (ATAK / WinTAK on the same network pick them up) and the latest picture is at http://localhost:5191/feed.geojson. `--iface <local IP>` picks the network interface, `--help` lists the rest.

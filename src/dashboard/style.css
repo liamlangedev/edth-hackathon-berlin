@@ -63,6 +63,12 @@ button.tag { background: var(--text); color: var(--bg); }
 /* left panel */
 #side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
 #menu { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .5rem .7rem; border-bottom: 1px solid var(--line); }
+#menu { position: relative; }
+#exportMenu { position: absolute; z-index: 5; top: 2.6rem; right: .7rem; display: flex; flex-direction: column; background: var(--panel2); border: 1px solid var(--accent); }
+#exportMenu button { border: 0; border-bottom: 1px solid var(--line); text-align: left; color: var(--text); padding: .4rem .7rem; display: flex; justify-content: space-between; gap: 1.5rem; }
+#exportMenu button span { color: var(--dim); }
+#exportMenu button:hover { background: #1c2629; }
+#btnFeed.down { color: #100c02; background: var(--warn); border-color: var(--warn); }
 #menu .brk { flex-basis: 100%; height: 0; }
 #menu .lbl { font-family: var(--ui); letter-spacing: .1em; color: var(--dim); margin-right: .2rem; font-size: .9rem; }
 #unitsHead { display: flex; gap: 1rem; padding: .3rem .7rem .3rem 1rem; font-family: var(--ui); letter-spacing: .1em; color: var(--dim); border-bottom: 1px solid var(--line); background: var(--panel2); }

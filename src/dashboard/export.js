@@ -1,0 +1,111 @@
+// Interop: turn the current picture into formats other tools read.
+//   CoT XML  (Cursor on Target, TAK / ATAK / WinTAK)
+//   GeoJSON  (QGIS, web maps, anything)
+//   KML      (Google Earth, ATAK import)
+// Everything is built from one plain snapshot so the file export and the live feed agree.
+import { ROLES, RADIO as R } from './config.js';
+import { toGeo, mgrs } from './geo.js';
+import { jamRadius, CLS } from './model.js';
+
+const xml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+const r6 = (v) => +v.toFixed(6);
+const CLASS_NAME = { [CLS.GOOD]: 'good', [CLS.MARGINAL]: 'marginal', [CLS.NONE]: 'no_link' };
+
+// CoT types (MIL-STD-2525 based): friendly ground signal unit, friendly lighter-than-air, friendly UAV.
+const COT_TYPE = { GS: 'a-f-G-U-U-S', RELAY: 'a-f-G-U-U-S', BALLOON: 'a-f-A-M-L', UAV: 'a-f-A-M-F-Q' };
+
+export function snapshot({ units, ao, cov, jammers, sim }) {
+  const ll = (x, y) => { const g = toGeo(x, y); return [r6(g.lat), r6(g.lon)]; };
+  const g = cov.grid, cells = [];
+  for (let i = 0; i < g.n; i++) {
+    const x = g.xs[i], y = g.ys[i], c = g.cell;
+    cells.push({ cls: CLASS_NAME[cov.cls[i]], margin: Math.round(cov.margin[i] * 10) / 10, jammed: !!cov.jam[i], ring: [ll(x, y), ll(x + c, y), ll(x + c, y + c), ll(x, y + c)] });
+  }
+  return {
+    time: new Date().toISOString(), sim: !!sim,
+    units: units.map((u) => {
+      const [lat, lon] = ll(u.x, u.y);
+      return {
+        id: u.id, role: u.role, type: ROLES[u.role].label, lat, lon, alt: u.alt, mgrs: mgrs(u.x, u.y),
+        status: u.status, issue: u.reason || '', battery: u.batt, latency_ms: u.rtt, rssi_dbm: u.rssi, lqi: u.lqi,
+        loss_pct: Math.round(u.loss * 10) / 10, hops: Math.max(0, u.via.length - 1), via: u.via, mode: u.mode, band: u.band,
+        imu: u.imu, speed_ms: u.spd, heading_deg: u.hdg, fix: u.fix, epe_m: u.epe, last_seen: new Date(u.lastSeen).toISOString(),
+      };
+    }),
+    ao: ao.map((p) => ll(p.x, p.y)),
+    coverage: { cell_m: g.cell, ref_alt_m: R.refRxAlt, pct: cov.pct, total: cov.total, good: cov.good, marginal: cov.marginal, no_link: cov.none, jammed: cov.jammed, cells },
+    jammers: jammers.map((j) => { const [lat, lon] = ll(j.x, j.y); return { id: j.id, lat, lon, radius_m: Math.round(jamRadius(j)) }; }),
+  };
+}
+
+// ---- GeoJSON (coordinates are lon, lat) ----
+export function toGeoJSON(s, { cells = 'all' } = {}) {
+  const ring = (pts) => [[...pts, pts[0]].map(([lat, lon]) => [lon, lat])];
+  const f = [];
+  for (const u of s.units) { const { lat, lon, ...p } = u; f.push({ type: 'Feature', id: u.id, geometry: { type: 'Point', coordinates: [lon, lat, u.alt] }, properties: { kind: 'unit', ...p } }); }
+  const { cells: cs, ...summary } = s.coverage;
+  if (s.ao.length >= 3) f.push({ type: 'Feature', id: 'AO', geometry: { type: 'Polygon', coordinates: ring(s.ao) }, properties: { kind: 'ao', ...summary } });
+  for (const j of s.jammers) f.push({ type: 'Feature', id: j.id, geometry: { type: 'Point', coordinates: [j.lon, j.lat] }, properties: { kind: 'jammer', radius_m: j.radius_m } });
+  if (cells !== 'none') for (const c of cs) {
+    if (cells === 'degraded' && c.cls === 'good' && !c.jammed) continue;
+    f.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: ring(c.ring) }, properties: { kind: 'cell', class: c.cls, margin_db: c.margin, jammed: c.jammed } });
+  }
+  return { type: 'FeatureCollection', name: 'mesh-c2', time: s.time, simulated: s.sim, features: f };
+}
+
+// ---- Cursor on Target ----
+function cotEvent({ uid, type, time, staleS, lat, lon, hae = 0, ce = 9999999, how = 'm-g', detail }) {
+  const t = new Date(time), stale = new Date(t.getTime() + staleS * 1000);
+  return `<event version="2.0" uid="${xml(uid)}" type="${type}" how="${how}" time="${t.toISOString()}" start="${t.toISOString()}" stale="${stale.toISOString()}">` +
+    `<point lat="${lat}" lon="${lon}" hae="${hae}" ce="${ce}" le="9999999"/><detail>${detail}</detail></event>`;
+}
+// One event per unit, one per jammer, plus the AO as a TAK drawing shape. staleS: how long receivers keep it.
+export function toCoT(s, { staleS = 300 } = {}) {
+  const tag = s.sim ? 'SIMULATED. ' : '';
+  const ev = s.units.map((u) => cotEvent({
+    uid: `MESHC2.${u.id}`, type: COT_TYPE[u.role] || 'a-f-G', time: s.time, staleS, lat: u.lat, lon: u.lon, hae: u.alt,
+    ce: u.fix === 'MESH' ? u.epe_m : 10, how: u.fix === 'MESH' ? 'm-r' : 'm-g',
+    detail: `<contact callsign="${xml(u.id)}"/>` +
+      `<remarks>${xml(`${tag}${u.type}. ${u.status}${u.issue ? ` (${u.issue})` : ''}. Latency ${u.latency_ms} ms, loss ${u.loss_pct}%, ${u.hops} hop(s), ${u.mgrs}`)}</remarks>` +
+      (u.battery != null ? `<status battery="${u.battery}"/>` : '') +
+      `<track course="${u.heading_deg || 0}" speed="${u.speed_ms || 0}"/>`,
+  }));
+  for (const j of s.jammers) ev.push(cotEvent({
+    uid: `MESHC2.${j.id}`, type: 'a-h-G', time: s.time, staleS, lat: j.lat, lon: j.lon, ce: j.radius_m, how: 'h-e',
+    detail: `<contact callsign="${xml(j.id)}"/><remarks>${xml(`${tag}RF jammer, degraded reception within ${j.radius_m} m`)}</remarks>`,
+  }));
+  if (s.ao.length >= 3) {
+    const c = s.coverage, lat = s.ao.reduce((a, p) => a + p[0], 0) / s.ao.length, lon = s.ao.reduce((a, p) => a + p[1], 0) / s.ao.length;
+    ev.push(cotEvent({
+      uid: 'MESHC2.AO', type: 'u-d-f', time: s.time, staleS, lat: r6(lat), lon: r6(lon), how: 'h-e',
+      detail: [...s.ao, s.ao[0]].map(([a, b]) => `<link point="${a},${b}"/>`).join('') +
+        '<strokeColor value="-1"/><strokeWeight value="2.0"/><fillColor value="0"/><labels_on value="true"/><contact callsign="MESH AO"/>' +
+        `<remarks>${xml(`${tag}Mesh coverage ${c.pct}% of AO: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)`)}</remarks>`,
+    }));
+  }
+  return ev;
+}
+export const toCoTFile = (s) => `<?xml version="1.0" encoding="UTF-8"?>\n<events>\n${toCoT(s).join('\n')}\n</events>\n`;
+
+// ---- KML (colours are aabbggrr) ----
+export function toKML(s) {
+  const coords = (pts) => [...pts, pts[0]].map(([lat, lon]) => `${lon},${lat},0`).join(' ');
+  const poly = (name, style, pts, desc = '') => `<Placemark><name>${xml(name)}</name>${desc ? `<description>${xml(desc)}</description>` : ''}<styleUrl>#${style}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coords(pts)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+  const circle = (lat, lon, r) => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return [lat + (r * Math.cos(a)) / 110540, lon + (r * Math.sin(a)) / (111320 * Math.cos((lat * Math.PI) / 180))]; });
+  const c = s.coverage;
+  const units = s.units.map((u) => `<Placemark><name>${xml(u.id)}</name><description>${xml(`${u.type}, ${u.status}${u.issue ? ` (${u.issue})` : ''}, battery ${u.battery == null ? 'ext' : `${u.battery}%`}, latency ${u.latency_ms} ms, ${u.mgrs}`)}</description><styleUrl>#unit</styleUrl><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${u.lon},${u.lat},${u.alt}</coordinates></Point></Placemark>`).join('');
+  const cells = c.cells.filter((x) => x.cls !== 'good' || x.jammed).map((x) => poly(x.jammed ? 'jammed' : x.cls, x.jammed ? 'jam' : x.cls, x.ring, `margin ${x.margin} dB`)).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Mesh C2 ${xml(s.time)}${s.sim ? ' (SIMULATED)' : ''}</name>
+<Style id="unit"><IconStyle><color>ffeac47c</color><scale>1.0</scale></IconStyle></Style>
+<Style id="ao"><LineStyle><color>ffffffff</color><width>2</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>
+<Style id="marginal"><LineStyle><width>0</width></LineStyle><PolyStyle><color>5500b4e6</color></PolyStyle></Style>
+<Style id="no_link"><LineStyle><width>0</width></LineStyle><PolyStyle><color>773a44e0</color></PolyStyle></Style>
+<Style id="jam"><LineStyle><color>ff3a44e0</color><width>1</width></LineStyle><PolyStyle><color>993a44e0</color></PolyStyle></Style>
+<Folder><name>Units</name>${units}</Folder>
+<Folder><name>AO</name>${s.ao.length >= 3 ? poly('AO', 'ao', s.ao, `Mesh coverage ${c.pct}%: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)`) : ''}</Folder>
+<Folder><name>Jammers</name>${s.jammers.map((j) => poly(j.id, 'jam', circle(j.lat, j.lon, j.radius_m), `RF jammer, radius ${j.radius_m} m`)).join('')}</Folder>
+<Folder><name>Coverage (marginal, no link, jammed)</name>${cells}</Folder>
+</Document></kml>
+`;
+}

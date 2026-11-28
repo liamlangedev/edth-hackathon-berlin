@@ -1,8 +1,9 @@
 // Wiring: data source -> unit store -> panel / map / log. Deploy flow lives here.
-import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI, IMAGERY, COVERAGE as CV, JAMMERS } from './config.js';
+import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI, IMAGERY, COVERAGE as CV, JAMMERS, FEED } from './config.js';
 import { toLocal, toGeo, gridRef, mgrs, inSector } from './geo.js';
 import { meshLinks, coverage, linkBetween, routes, aoGrid } from './model.js';
 import { createMap } from './map.js';
+import { snapshot, toCoT, toCoTFile, toGeoJSON, toKML } from './export.js';
 import { SimSource } from './sim.js';
 import { SerialSource } from './serial.js';
 
@@ -333,6 +334,50 @@ function confirmDeploy() {
   cancelDeploy();
 }
 
+// ---------- interop: export files and live feed ----------
+const snap = () => snapshot({ units: derived.list, ao: st.ao, cov: derived.cov, jammers: env().jammers, sim: source.sim });
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const EXPORTS = {
+  cot: (s) => ['cot.xml', toCoTFile(s), 'application/xml'],
+  geojson: (s) => ['geojson', JSON.stringify(toGeoJSON(s)), 'application/geo+json'],
+  kml: (s) => ['kml', toKML(s), 'application/vnd.google-earth.kml+xml'],
+};
+function exportAs(fmt) {
+  const s = snap(), [ext, text, type] = EXPORTS[fmt](s);
+  const name = `meshc2-${s.time.replace(/[-:]|\.\d+/g, '')}.${ext}`;
+  download(name, text, type);
+  log('SYS', `EXPORTED ${name}`);
+}
+$('btnExport').addEventListener('click', () => { $('exportMenu').hidden = !$('exportMenu').hidden; });
+$('exportMenu').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { exportAs(b.dataset.fmt); $('exportMenu').hidden = true; } });
+
+// FEED: post the picture to the local bridge once a second; it relays CoT to TAK and serves GeoJSON.
+const feed = { on: false, ok: null, timer: null };
+async function feedTick() {
+  const s = snap();
+  let ok = false;
+  try {
+    const r = await fetch(FEED.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cot: toCoT(s, { staleS: FEED.staleS }), geojson: toGeoJSON(s, { cells: 'degraded' }) }) });
+    ok = r.ok;
+  } catch { ok = false; }
+  if (!feed.on) return;
+  if (ok !== feed.ok) log('SYS', ok ? 'FEED UP \u2014 COT TO 239.2.3.1:6969, GEOJSON ON :5191' : 'FEED: BRIDGE NOT REACHABLE \u2014 START bridge/cot_bridge.py', ok ? (feed.ok === false ? 'recover' : '') : 'warn');
+  feed.ok = ok;
+  $('btnFeed').classList.toggle('down', !ok);
+}
+function setFeed(on) {
+  feed.on = on; feed.ok = null;
+  clearInterval(feed.timer);
+  $('btnFeed').setAttribute('aria-pressed', String(on)); $('btnFeed').classList.remove('down');
+  if (on) { feedTick(); feed.timer = setInterval(feedTick, FEED.periodMs); } else log('SYS', 'FEED OFF');
+}
+$('btnFeed').addEventListener('click', () => setFeed(!feed.on));
+
 // ---------- input ----------
 const mapEl = $('map');
 // POS readout (live grid reference under the cursor), grid step and a scale bar that tracks zoom.
@@ -468,6 +513,7 @@ refresh();
 if (params.get('sel')) st.sel = st.expanded = params.get('sel');
 if (params.get('gps')) setCond('gpsJam', true);
 if (params.get('jam')) setCond('jammer', true);
+if (params.get('feed')) setTimeout(() => setFeed(true), 2500);
 if (params.get('stealth')) setCond('stealth', true);
 if (params.get('starlink')) setCond('starlinkOff', false);
 if (params.get('fail') && source.sim) setTimeout(() => source.fail(params.get('fail')), 1500);
@@ -478,4 +524,4 @@ if (params.get('hook')) {
     if (go === 'confirm') setTimeout(confirmDeploy, 600);
   }, 2200);
 }
-window.__c2 = { st, source, map, derived: () => derived };
+window.__c2 = { st, source, map, derived: () => derived, snap, exports: { toCoT, toCoTFile, toGeoJSON, toKML } };

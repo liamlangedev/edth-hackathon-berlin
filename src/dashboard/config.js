@@ -64,6 +64,9 @@ export const ROLES = {
   BALLOON: { label: 'BLN RELAY', relay: true,  deployable: true  },
   UAV:     { label: 'UAV',       relay: false, deployable: true  },
 };
+// Live feed to bridge/cot_bridge.py (only while FEED is on).
+export const FEED = { url: 'http://localhost:5191/snapshot', periodMs: 1000, staleS: 15 };
+
 export const ROLE_ORDER = ['GS', 'RELAY', 'BALLOON', 'UAV'];
 
 // Dashboard thresholds.

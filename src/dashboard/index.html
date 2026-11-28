@@ -28,6 +28,14 @@
   <nav id="menu">
     <button type="button" id="btnDeploy" class="primary" title="Send a unit to a point on the map">DEPLOY <kbd>D</kbd></button>
     <button type="button" id="btnAo" title="Draw the area of operations that coverage is measured in">SET AO <kbd>A</kbd></button>
+    <span class="grow"></span>
+    <button type="button" id="btnExport" title="Download units, AO and coverage for other tools">EXPORT</button>
+    <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">FEED</button>
+    <div id="exportMenu" hidden>
+      <button type="button" data-fmt="cot">CoT XML <span>TAK / ATAK</span></button>
+      <button type="button" data-fmt="geojson">GeoJSON <span>GIS, web maps</span></button>
+      <button type="button" data-fmt="kml">KML <span>Google Earth, ATAK</span></button>
+    </div>
     <span class="brk"></span>
     <span class="lbl">SHOW</span>
     <button type="button" data-layer="cov" title="Coverage shading">COVERAGE</button>
