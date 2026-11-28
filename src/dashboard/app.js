@@ -64,6 +64,10 @@ function onMsg(m) {
       batt: m.batt, rssi: m.rssi, lqi: m.lqi, mode: m.mode, band: m.band, rtt: m.rtt,
       via: m.via || [], fix: m.fix || 'GPS', epe: m.epe || 0, lastSeen: Date.now(),
     });
+    // Steady readouts: smoothed radio values, and a displayed position that only moves with the unit.
+    const ema = (old, v) => (v == null ? null : old == null ? v : old * 0.8 + v * 0.2);
+    u.rttS = ema(u.rttS, m.rtt); u.rssiS = ema(u.rssiS, m.rssi); u.lqiS = ema(u.lqiS, m.lqi);
+    if (u.gx == null || Math.hypot(u.gx - p.x, u.gy - p.y) > 10) { u.gx = p.x; u.gy = p.y; }
     u.rx++;
     u.seqs.push(m.seq);
     if (u.seqs.length > UI.lossWindow) u.seqs.shift();
@@ -131,6 +135,14 @@ function derive() {
       }
       if (u.weakHop) reasons.push('MARGINAL LINK');
       if (u.loss > UI.highLoss && u.seqs.length >= 20) reasons.push('HIGH LOSS');
+      // No flicker: a caution shows once it has lasted tagOnMs and goes once it has been absent tagOffMs.
+      u.rs = u.rs || new Map();
+      for (const r of reasons) { const t = u.rs.get(r) || { on: now, shown: false }; t.last = now; if (now - t.on >= UI.tagOnMs || r === 'LOW BATT') t.shown = true; u.rs.set(r, t); }
+      for (const [r, t] of u.rs) if (now - t.last > (t.shown ? UI.tagOffMs : 0)) u.rs.delete(r);
+      reasons.length = 0;
+      for (const [r, t] of u.rs) if (t.shown) reasons.push(r);
+      if (!reasons.includes('MARGINAL LINK')) u.weakHop = null; else u.weakHop = u.weakHop || u.lastWeakHop;
+      if (u.weakHop) u.lastWeakHop = u.weakHop;
     }
     const status = silent ? 'STALE' : u.lost ? 'LOST' : reasons.length ? 'DEGRADED' : 'OK';
     const key = reasons.join(' / '), was = u.status;
@@ -199,14 +211,14 @@ function evalAlarms(now) {
       add(`lost:${u.id}`, 'bad', kids.length ? `${u.id} LOST — ${kids.length} DOWNSTREAM CUT OFF (${kids.join(', ')})` : `${u.id} LOST`, { target: { unit: u.id } });
     }
     if (u.status === 'DEGRADED') for (const r of u.reasons) {
-      if (r === 'MARGINAL LINK') { if (!hops.has(u.weakHop)) hops.set(u.weakHop, []); hops.get(u.weakHop).push(u.id); }
-      else add(`deg:${u.id}:${r}`, 'warn', `${u.id} ${r}`, { delay: UI.alarmOnDelayMs, target: { unit: u.id } });
+      if (r === 'MARGINAL LINK') { if (!u.weakHop) continue; if (!hops.has(u.weakHop)) hops.set(u.weakHop, []); hops.get(u.weakHop).push(u.id); }
+      else add(`deg:${u.id}:${r}`, 'warn', `${u.id} ${r}`, { target: { unit: u.id } });   // already debounced by the tag delay
     }
   }
   // One alarm per marginal hop, naming every unit that depends on it (like LOST and its root cause).
   for (const [key, ids] of hops) {
     const [from, to] = key.split('>');
-    add(`mlink:${key}`, 'warn', ids.length === 1 && ids[0] === to ? `${to} MARGINAL LINK (TO ${from})` : `LINK ${from}\u2013${to} MARGINAL \u2014 ${ids.length} BEHIND IT (${ids.join(', ')})`, { delay: UI.alarmOnDelayMs, target: { unit: to } });
+    add(`mlink:${key}`, 'warn', ids.length === 1 && ids[0] === to ? `${to} MARGINAL LINK (TO ${from})` : `LINK ${from}\u2013${to} MARGINAL \u2014 ${ids.length} BEHIND IT (${ids.join(', ')})`, { target: { unit: to } });
   }
   for (const o of st.orders.values()) if (o.state === 'UNCONFIRMED') add(`ord:${o.unitId}`, 'warn', `${o.unitId} ORDER UNCONFIRMED — UNIT LOST`, { logged: true, target: { unit: o.unitId } });
   if (st.cond.jammer) {
@@ -344,9 +356,26 @@ function refresh() {
 
 let mapDrawQueued = false;
 function queueMapDraw() { if (!mapDrawQueued) { mapDrawQueued = true; requestAnimationFrame(() => { mapDrawQueued = false; drawMap(); }); } }
+// Moving units are drawn where they are now, not where they last reported: the last position
+// carried forward along heading and speed (at most 1.5 s), so symbols glide instead of hopping.
+function liveUnits() {
+  const now = Date.now();
+  let moving = false;
+  const list = derived.list.map((u) => {
+    if (!u.up || !(u.spd > 1)) return u;
+    moving = true;
+    const dt = Math.min(1.5, (now - u.lastSeen) / 1000), h = (u.hdg * Math.PI) / 180;
+    return { ...u, x: u.x + Math.sin(h) * u.spd * dt, y: u.y + Math.cos(h) * u.spd * dt };
+  });
+  return { list, moving, byId: moving ? new Map(list.map((u) => [u.id, u])) : st.units };
+}
+let animTimer = null;
 function drawMap() {
+  const live = liveUnits();
+  if (live.moving && !animTimer) animTimer = setInterval(drawMap, 1000 / UI.animFps);
+  if (!live.moving && animTimer) { clearInterval(animTimer); animTimer = null; }
   map.render({
-    units: derived.list, byId: st.units, links: derived.links, paths: derived.paths, cov: derived.cov,
+    units: live.list, byId: live.byId, links: derived.links, paths: derived.paths, cov: derived.cov,
     selId: st.sel, layers: st.layers, meshPrimary: st.cond.starlinkOff || !source.sim,
     orders: [...st.orders.values()], deploy: st.deploy, ao: st.ao, aoDraw: st.aoDraw, aoEdit: st.aoEdit, env: env(), night: st.night,
     baseCls: st.base && st.base.cls, hover: cursorPx,
@@ -421,15 +450,15 @@ function renderUnits() {
       : u.status === 'STALE' ? `<span class="st dim">NO DATA ${secs(u.age)}</span>`
       : u.status === 'DEGRADED' ? `<span class="st warn"><em>${u.reason}</em>${age}</span>`
       : now - u.recoveredAt < RECOVER_MS ? `<span class="st"><b${recovering(u.recoveredAt, now)}>RESTORED</b></span>` : `<span class="st">${age}</span>`;
-    const more = !open ? '' : `<div class="kv">${f('RSSI', local ? 'LOCAL' : `${u.rssi} dBm`)}${f('LQI', local ? '--' : u.lqi)}${f('LOSS', `<b class="${u.loss > UI.highLoss ? 'warn' : ''}">${u.loss.toFixed(1)}%</b>`)}</div>
+    const more = !open ? '' : `<div class="kv">${f('RSSI', local ? 'LOCAL' : `${Math.round(u.rssiS)} dBm`)}${f('LQI', local ? '--' : Math.round(u.lqiS / 5) * 5)}${f('LOSS', `<b class="${u.loss > UI.highLoss ? 'warn' : ''}">${Math.round(u.loss)}%</b>`)}</div>
       <div class="kv">${f('RX', u.rx)}${f('HOPS', Math.max(0, u.via.length - 1))}${f('SEEN', `<b class="${u.status === 'LOST' ? 'bad' : ''}">${secs(u.age)}</b>`)}</div>
-      <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt} m AGL`)}</div>
+      <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt > 50 ? Math.round(u.alt / 10) * 10 : u.alt} m AGL`)}</div>
       <div class="kv">${f('IMU', esc(u.imu))}${f('FIX', u.fix === 'MESH' ? `<b class="warn">MESH ±${u.epe}m</b>` : 'GPS')}${f('VIA', u.via.length > 1 ? esc(u.via[u.via.length - 2]) : '--')}</div>`;
     const o = st.orders.get(u.id);
     const mid = !o ? `<span class="ty">${ROLES[u.role].label}</span>`
       : `<span class="ty ordtxt${o.state === 'UNCONFIRMED' ? ' warn' : ''}" title="Order">→ ${gridRef(o.x, o.y).slice(3)} ${o.state === 'EN ROUTE' ? `ETA ${eta(u, o)}` : o.state}</span>`;
     setHtml(li.firstChild, `<div class="l1"><span class="cs">${esc(u.id)}</span>${mid}${tag}</div>
-      <div class="l2">${f('BATT', batt)}${f('RTT', local ? '--' : `${u.rtt}ms`)}<span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>${more}`);
+      <div class="l2">${f('BATT', batt)}${f('RTT', local ? '--' : `${Math.round(u.rttS / 10) * 10}ms`)}<span class="gr">${gridRef(u.gx, u.gy)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>${more}`);
     // Actions for the unit's order live in the expanded row (and in the menu on the map), so a
     // row does not change height when an order comes or goes.
     setHtml(li.lastChild, open && ROLES[u.role].deployable ? unitActions(u) : '');
@@ -584,7 +613,7 @@ function clearAo() {
 function syncAoUi() {
   $('btnAo').setAttribute('aria-pressed', String(!!st.aoDraw));
   $('toolHint').hidden = !st.aoDraw;
-  $('legend').hidden = !!(st.aoDraw || st.aoEdit);
+  if (st.aoDraw || st.aoEdit) { $('legend').hidden = true; $('btnLegend').setAttribute('aria-expanded', 'false'); }
   $('mapwrap').classList.toggle('deploying', !!(st.deploy || st.aoDraw));
 }
 $('toolHint').tabIndex = -1;
@@ -651,7 +680,7 @@ function syncAoEditUi() {
   const on = !!st.aoEdit;
   $('aoEdit').hidden = !on;
   $('btnAoEdit').setAttribute('aria-pressed', String(on));
-  $('legend').hidden = !!(st.aoDraw || st.aoEdit);
+  if (st.aoDraw || st.aoEdit) { $('legend').hidden = true; $('btnLegend').setAttribute('aria-expanded', 'false'); }
 }
 function aoEditMsg(t) { $('aoEditMsg').textContent = t; }
 // Apply a finished edit: remember the previous shape for undo, then show the new one.
@@ -903,7 +932,7 @@ function renderDeploy() {
   arm.setAttribute('aria-pressed', String(d.armed));
   setHtml(arm, `${d.armed ? 'ARMED' : 'ARM'} <kbd>A</kbd> ${esc(risk)}`);
   send.disabled = !ready || (!!risk && !d.armed);
-  send.textContent = !ready ? 'SEND' : old ? `REPLACES ORDER → ${gridRef(d.pt.x, d.pt.y)}` : `SEND — ${u.id} → ${mgrs(d.pt.x, d.pt.y)}`;
+  send.textContent = !ready ? 'SEND' : old ? `REPLACES ORDER → ${gridRef(d.pt.x, d.pt.y)}` : `SEND ${u.id} → ${mgrs(d.pt.x, d.pt.y)}`;
 }
 
 // Put a WAYPOINT on the air and track it as an order.
@@ -1184,6 +1213,7 @@ function setNight(on) {
 }
 $('btnNight').addEventListener('click', () => setNight(!st.night));
 try { if (localStorage.getItem('c2.night') === '1') setNight(true); } catch { /* storage unavailable */ }
+$('btnLegend').addEventListener('click', () => { const on = $('legend').hidden; $('legend').hidden = !on; $('btnLegend').setAttribute('aria-expanded', String(on)); });
 $('btnAo').addEventListener('click', () => (st.aoDraw ? cancelAo() : startAo()));
 $('btnDeploy').addEventListener('click', () => (st.deploy ? cancelDeploy() : startDeploy()));
 
@@ -1319,4 +1349,4 @@ if (params.get('hook')) {
     if (go === 'confirm') setTimeout(() => { st.deploy.armed = true; st.deploy.armedFor = deployRisk(st.deploy); confirmDeploy(); }, 600);
   }, 2200);
 }
-window.__c2 = { st, source, map, alarms, onMsg, derived: () => derived, snap, exports: { toCoT, toCoTFile, toGeoJSON, toKML } };
+window.__c2 = { st, source, map, alarms, onMsg, redraw: () => drawMap(), derived: () => derived, snap, exports: { toCoT, toCoTFile, toGeoJSON, toKML } };

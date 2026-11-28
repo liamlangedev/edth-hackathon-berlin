@@ -78,8 +78,9 @@
     </div>
     <div id="cursor" class="ov"></div>
     <div id="attrib"></div>
-    <div id="legend" class="ov">
-      <div><span><i class="sw marg"></i>MARGINAL</span><span><i class="sw gapbase"></i>NO LINK</span><span><i class="sw gap"></i>LINK LOST VS BASELINE</span><span><i class="sw jam"></i>JAMMED</span></div>
+    <button type="button" id="btnLegend" aria-expanded="false" title="Show or hide the legend">LEGEND</button>
+    <div id="legend" class="ov" hidden>
+      <div><span><i class="sw marg"></i>MARGINAL</span><span><i class="sw gapbase"></i>NO LINK (BASELINE)</span><span><i class="sw gap"></i>LINK LOST VS BASELINE</span><span><i class="sw jam"></i>JAMMED</span></div>
       <div><span><i class="ln"></i>LINK</span><span><i class="ln warn"></i>MARGINAL LINK</span><span><i class="ln bad"></i>LOST</span><span><i class="chip new"></i>NEW</span><span><i class="chip"></i>ACKED</span></div>
     </div>
   </div>
