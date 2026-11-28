@@ -3,6 +3,7 @@
 - [Kritische Lückenanalyse](kritik-und-luecken.md) — Code vs. Konzept, fehlendes Mesh, Crew-Planung, Funk, Antenne, Batterie und Sensorik.
 - [TODO-Roadmap](todo-roadmap.md) — priorisierte, sichere Schritte für eine stationäre Hackathon-Demo mit nachvollziehbaren Nachweisen.
 - [Demo-Runbook](demo-runbook.md) — stationärer Ablauf, Abnahmebogen, sichere Abbruchkriterien.
+- [Hardware-Basis: Recherche zum vorhandenen Kit](hardware-basis-recherche.md) — ESP32/ESP8266-Rollen, Mehrsender-Zählerfehler, Sensoroptionen und der nächste Hardware-Nachweis.
 
 - [Hardware and embedded developer — English README](hardware-embedded-README.md) — current baseline, new modular-sensor requirements, tasks and handover.
 

@@ -8,7 +8,7 @@ Your next deliverable is a battery-powered sensor prototype with a common interf
 
 The team confirms that the latest commit on `hardware/cc1101-433mhz`, reviewed at `c8d4a03`, runs on the devices. It contains an ESP8266 transmitter, an ESP32 receiver, wiring references and a startup guide. Its README reports a tabletop result of 50 received packets out of 50. That is the existing team's reported result.
 
-[Working firmware and instructions](https://github.com/janburhoffAI/edth-hackathon-berlin/tree/c8d4a03418dca89f3bf3198c96e48a28a0bf0940/hardware/cc1101_433mhz)
+[Working firmware and instructions](https://github.com/janburhoffAI/edth-hackathon-berlin/tree/c8d4a03418dca89f3bf3198c96e48a28a0bf0940/hardware/cc1101_433mhz). If the physical kit differs, [verify roles, device IDs and the receiver counters at the bench](hardware-basis-recherche.md). The documented receiver's `lost` counter must not be used as a per-source result with two senders.
 
 The receiver prints text over USB serial at **115200 baud**. The existing transmitter sends these fields:
 
@@ -85,9 +85,7 @@ The common description needs the following information:
 - [ ] Mark unsupported or unknown information explicitly.
 - [ ] Send the platform developer a sample whenever the output format changes.
 
-The current laptop API accepts `schemaVersion: 1` events of kind `raw`, `heartbeat` or `telemetry`. Its sensor validator currently accepts numeric readings with a nonempty unit. **Capability messages, boolean readings and revised schemas require a coordinated parser/API update.** The platform developer owns that implementation.
-
-The existing USB text can already be captured as raw input. This lets integration proceed while the shared description is being agreed.
+The local platform accepts the original `schemaVersion: 1` as well as [`schemaVersion: 2`](local-platform.md#datenvertrag-ereignis), which supports capability descriptions, physical measurements, raw numeric readings and boolean states. This is the **local capture format**, not the current six-byte radio message. The documented CC1101 receiver text already parses as uptime and receiver diagnostics, with the original line preserved. A real sensor's output still needs to be checked before claiming a sensor capture.
 
 ### 5. Make device states understandable
 
