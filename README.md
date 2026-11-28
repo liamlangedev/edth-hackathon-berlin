@@ -23,7 +23,7 @@ Unter <http://localhost:8765> öffnen. Enthalten sind USB-Empfang, Rohprotokoll,
 
 ## Project plans
 
-- [`docs/claude-fusion-plan.md`](docs/claude-fusion-plan.md) — erste Software-Etappe mit echten Paketen, Sensoren und Logs.
+- [`docs/claude-fusion-plan.md`](docs/claude-fusion-plan.md) — aktiver TODO mit Realitätscheck, Softwarefehlern, geografischer Stationsansicht, diagnostischen Hinweisen und Abnahmekriterien.
 - [`docs/branch-map.md`](docs/branch-map.md) — branch/PR inventory, ownership and suggested cleanup sequence. No branches were deleted or merged by this change.
 - [`docs/2025-11-28-offline-lab-testbed-design.md`](docs/2025-11-28-offline-lab-testbed-design.md) — historischer Laborentwurf. Die aktuelle Produktidee steht in `product-direction.md`.
 
