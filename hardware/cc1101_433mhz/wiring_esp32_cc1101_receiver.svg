@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="525" viewBox="0 0 680 525" font-family="Arial, Helvetica, sans-serif">
+  <title>ESP32 DevKit to CC1101 E07-M1101D receiver wiring with antenna</title>
+  <rect x="0" y="0" width="680" height="525" fill="#FFFFFF"/>
+
+  <rect x="40" y="60" width="160" height="380" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+  <text x="120" y="88" text-anchor="middle" font-size="14" font-weight="bold" fill="#085041">ESP32 DevKit</text>
+  <text x="120" y="106" text-anchor="middle" font-size="12" fill="#0F6E56">WROOM-32D · board 2</text>
+  <g font-size="12" fill="#085041" text-anchor="end">
+    <text x="188" y="134">GPIO 4</text>
+    <text x="188" y="174">GPIO 16</text>
+    <text x="188" y="214">GPIO 5</text>
+    <text x="188" y="254">GPIO 18</text>
+    <text x="188" y="294">GPIO 19</text>
+    <text x="188" y="334">GPIO 23</text>
+    <text x="188" y="374">3V3 (top row)</text>
+    <text x="188" y="414">GND</text>
+  </g>
+
+  <rect x="470" y="60" width="170" height="380" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+  <text x="555" y="88" text-anchor="middle" font-size="14" font-weight="bold" fill="#3C3489">CC1101 E07-M1101D</text>
+  <text x="555" y="106" text-anchor="middle" font-size="12" fill="#534AB7">433 MHz · receiver</text>
+  <g font-size="12" fill="#3C3489">
+    <text x="482" y="134">3 GDO0</text>
+    <text x="482" y="174">8 GDO2</text>
+    <text x="482" y="214">4 CSN</text>
+    <text x="482" y="254">5 SCK</text>
+    <text x="482" y="294">7 MISO</text>
+    <text x="482" y="334">6 MOSI</text>
+    <text x="482" y="374">2 VCC</text>
+    <text x="482" y="414">1 GND</text>
+  </g>
+
+  <line x1="610" y1="60" x2="610" y2="22" stroke="#5F5E5A" stroke-width="3"/>
+  <circle cx="610" cy="20" r="4" fill="#5F5E5A"/>
+  <text x="598" y="38" text-anchor="end" font-size="12" fill="#444441">433 MHz SMA antenna</text>
+
+  <g stroke="#7F77DD" stroke-width="1.5">
+    <line x1="200" y1="130" x2="470" y2="130"/>
+    <line x1="200" y1="170" x2="470" y2="170"/>
+    <line x1="200" y1="210" x2="470" y2="210"/>
+    <line x1="200" y1="250" x2="470" y2="250"/>
+    <line x1="200" y1="290" x2="470" y2="290"/>
+    <line x1="200" y1="330" x2="470" y2="330"/>
+  </g>
+  <line x1="200" y1="370" x2="470" y2="370" stroke="#BA7517" stroke-width="2"/>
+  <line x1="200" y1="410" x2="470" y2="410" stroke="#5F5E5A" stroke-width="2"/>
+
+  <line x1="430" y1="370" x2="430" y2="386" stroke="#BA7517" stroke-width="2"/>
+  <line x1="418" y1="386" x2="442" y2="386" stroke="#BA7517" stroke-width="2"/>
+  <line x1="418" y1="394" x2="442" y2="394" stroke="#5F5E5A" stroke-width="3"/>
+  <line x1="430" y1="394" x2="430" y2="410" stroke="#5F5E5A" stroke-width="2"/>
+  <circle cx="430" cy="370" r="3" fill="#BA7517"/>
+  <circle cx="430" cy="410" r="3" fill="#5F5E5A"/>
+  <text x="404" y="386" text-anchor="end" font-size="13" font-weight="bold" fill="#444441">10–100 µF (or 4700 µF)</text>
+  <text x="404" y="402" text-anchor="end" font-size="12" fill="#5F5E5A">+ to VCC, stripe to GND</text>
+
+  <text x="40" y="472" font-size="12" fill="#444441">ESP32 bottom row: 4, 16, 5, 18, 19, GND, 23  ·  top row: 3V3  ·  no resistors needed (3.3 V board)</text>
+
+  <line x1="40" y1="500" x2="64" y2="500" stroke="#7F77DD" stroke-width="2"/>
+  <text x="70" y="504" font-size="12" fill="#444441">Signal (direct)</text>
+  <line x1="190" y1="500" x2="214" y2="500" stroke="#BA7517" stroke-width="2"/>
+  <text x="220" y="504" font-size="12" fill="#444441">3.3 V</text>
+  <line x1="280" y1="500" x2="304" y2="500" stroke="#5F5E5A" stroke-width="2"/>
+  <text x="310" y="504" font-size="12" fill="#444441">Ground</text>
+</svg>
