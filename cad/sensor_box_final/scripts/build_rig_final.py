@@ -15,12 +15,12 @@ def ext(poly, z0, z1):
     m = trimesh.util.concatenate(ms) if len(ms) > 1 else ms[0]
     m.apply_translation((0, 0, z0)); return m
 
-GAPY = 5.2                      # Abstand der 2 Boxen im Modul
-GAPX = 10.0                     # Abstand der Boxen zwischen den Modulen (4er)
+GAPY = 9.6                      # Abstand der 2 Boxen im Modul
+GAPX = 13.0                     # Abstand der Boxen zwischen den Modulen (4er)
 PAD = 2.0
 Z_P0 = H + PAD; TP = 3.2; Z_P1 = Z_P0 + TP
 RIB = 6.0
-CL, GW, GD = 0.8, 1.6, 12.0
+CL, GW, GD = 2.8, 1.6, 12.0
 YM = 2 * W + GAPY               # Modullaenge 139,6
 XB = 2 * L + GAPX               # Lage des gedrehten Moduls
 MC = (L / 2, YM / 2)            # Modulmitte

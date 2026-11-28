@@ -38,7 +38,7 @@ refs = [(Ld(n), c) for n, c in C.items()]
 render('out/final_box_geschlossen.png', [(base, '#C8C6BD'), (lid, '#B4B2A9'), (cup, '#B4B2A9'), (kl, '#E8742A')],
        [('LED-Fenster seitlich', (0, 35.95, 20.7), (-300, -170)), ('Antennenwand 4,7 mm (für externe Antenne, optional)', (-2.5, 43.6, 6.3), (-330, 160)),
         ('Schnapphaken im Wandfenster', (33, 0, 27), (-120, 200)), ('Schirmbecher-Klappe', (53, 38, 34), (60, -220)), ('Laschenschlitz für das Rig', (94, 55, 34), (150, -150))],
-       az=-128, el=24, dist=420, tgt=(45, 33, 14), title='Finale Sensor-Box: 103 × 67 × 34 mm, ca. 95 g')
+       az=-128, el=24, dist=420, tgt=(45, 33, 14), title='Finale Sensor-Box im Crate-Stil: 107 × 71 × 34 mm, ca. 105 g')
 lid_up = lid.copy(); lid_up.apply_transform(RMx(m_.pi, [1, 0, 0], [0, 33.6, 17])); lid_up.apply_translation((0, 84, -34 + 7.7))
 cup_up = cup.copy(); cup_up.apply_transform(RMx(m_.pi, [1, 0, 0], [0, 33.6, 17])); cup_up.apply_translation((0, 84, -34 + 7.7))
 render('out/final_box_offen.png', [(base, '#C8C6BD'), (lid_up, '#B4B2A9'), (cup_up, '#E8742A'), (arm, '#E8742A')] + refs,
@@ -50,9 +50,9 @@ boxes = [U([mv(Ld(n), *b) for n in ('box_01_unterteil', 'box_02_deckel', 'box_04
 from lib import U
 mod, br = Ld('rig_01_modul_2er'), Ld('rig_02_bruecke_4er')
 it2 = [(mod, '#185FA5')] + [(b, '#C8C6BD') for b in boxes]
-render('out/final_rig_2er.png', it2, [('2er-Modul, ca. 33 g', (51, 0, 40), (-200, -230)), ('2 Klettgurt-Schlitze', (27.6, 69.8, 40), (-330, -60))],
-       az=-50, el=-28, dist=520, tgt=(52, 70, 20), title='2 Boxen: ein Modul, ca. 230 g gesamt')
+render('out/final_rig_2er.png', it2, [('2er-Modul, ca. 34 g', (51, 0, 40), (-200, -230)), ('2 Klettgurt-Schlitze', (27.6, 69.8, 40), (-330, -60))],
+       az=-50, el=-28, dist=520, tgt=(52, 70, 20), title='2 Boxen: ein Modul, ca. 250 g gesamt')
 it4 = [(mod, '#185FA5'), (rot180(mod), '#185FA5'), (br, '#E8742A')] + [(b, '#C8C6BD') for b in boxes] + [(rot180(b), '#C8C6BD') for b in boxes]
 render('out/final_rig_4er.png', it4, [('2 gleiche Module, eins um 180° gedreht', (60, 0, 40), (-260, -200)), ('Brücke mit Stiften + Gurtschlitzen', (108, 70, 43), (120, -250))],
-       az=-50, el=35, dist=700, tgt=(108, 70, 20), title='4 Boxen: 2 Module + Brücke, ca. 470 g gesamt')
+       az=-50, el=35, dist=700, tgt=(108, 70, 20), title='4 Boxen: 2 Module + Brücke, ca. 510 g gesamt')
 print('ok')

@@ -108,16 +108,31 @@ def vclip(cx, zc):                                                              
     return D(c, [box(cx - 0.6, cx + 0.6, yw - 2.2, yw - 0.8, zc - 2, zc + 2), box(cx - 0.45, cx + 0.45, yw - 3.1, yw - 2.0, zc - 2, zc + 2)])
 ANT_X = (6.0, 98.5)
 feat += [vclip(x, z) for x in ANT_X for z in (11.0, 21.0)]
+# ---- Army-Crate-Panzerung: Eckschutz ueber volle Hoehe, Baender oben/unten, senkrechte Rippen
+CR_C, CR_R = 2.0, 1.5                                        # Eckschutz / Rippen stehen so weit ab
+def corner_guard(cx, cy, sx, sy):
+    leg = 14.0
+    sq = sbox(min(cx, cx - sx * leg), min(cy, cy - sy * leg), max(cx, cx - sx * leg), max(cy, cy - sy * leg)).buffer(CR_C + 1, join_style=2)
+    sq = sq.intersection(sbox(min(cx - sx * leg, cx + sx * 9), min(cy - sy * leg, cy + sy * 9), max(cx - sx * leg, cx + sx * 9), max(cy - sy * leg, cy + sy * 9)))
+    g = outer.buffer(CR_C, 16).intersection(sq)
+    return U([ext(g.difference(outer.buffer(-0.05)), 0, ZT), ext(g.difference(outer.buffer(0.2, 16)), ZT - 0.01, H)])
+CRATE = [corner_guard(0, 0, -1, -1), corner_guard(L, 0, 1, -1), corner_guard(0, W, -1, 1), corner_guard(L, W, 1, 1)]
+ring = outer.buffer(CR_R, 16, join_style=2).difference(outer.buffer(-0.05))
+CRATE += [ext(ring, 0, 4.0), ext(ring, ZT - 3.4, ZT)]
+for x in (15.0, 46.5, 80.0):                                               # Laengswaende (zwischen den Rastfenstern)
+    for y0, y1 in ((-CR_R, 0.05), (W - 0.05, W + CR_R)): CRATE.append(box(x - 1.5, x + 1.5, y0, y1, 0, ZT))
+for y in (22.0, 45.0): CRATE.append(box(L - 0.05, L + CR_R, y - 1.5, y + 1.5, 0, ZT))   # rechte Wand
+feat += CRATE
 base = U([base] + feat)
 cut = []
 ex, ey, el, ew, _ = B['esp32']
-cut.append(box(-1, WALL + 0.5, ey + ew / 2 - 5.5, ey + ew / 2 + 5.5, ZB - 0.4, ZBT + 4.6))          # USB-C
+cut.append(box(-3, WALL + 0.5, ey + ew / 2 - 5.5, ey + ew / 2 + 5.5, ZB - 0.4, ZBT + 4.6))          # USB-C
 cut.append(box(-1, WALL + 0.7, LED_C[0] - 3.0, LED_C[0] + 3.0, LED_C[1] - 2.0, LED_C[1] + 2.0))           # LED-Fenster seitlich
 cut.append(cylx(3.25, -SMA_OUT - 1, WALL + 0.7, cy=SMA[0], cz=SMA[1], sec=40))                       # SMA-Gewinde 1/4", Wand gesamt 4,7 mm
 SNAP_X = (33.0, 60.0)
 Z_C = ZT - 4.2                                                                       # Rastkante
 for xs in SNAP_X:                                                                    # Rastfenster durch die Wand
-    cut += [box(xs - 5.5, xs + 5.5, -1, WALL + 0.01, ZT - 6.6, Z_C), box(xs - 5.5, xs + 5.5, W - WALL - 0.01, W + 1, ZT - 6.6, Z_C)]
+    cut += [box(xs - 5.5, xs + 5.5, -3, WALL + 0.01, ZT - 6.6, Z_C), box(xs - 5.5, xs + 5.5, W - WALL - 0.01, W + 3, ZT - 6.6, Z_C)]
 base = D(base, cut)
 
 # ---------------- Deckel

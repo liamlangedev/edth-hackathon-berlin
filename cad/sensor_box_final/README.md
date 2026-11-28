@@ -4,14 +4,15 @@ Eine Box-Version für 2 oder 4 Boxen. Gedruckt mit euren schnellen Einstellungen
 
 | Druckdatei | Inhalt | Zeit / Filament |
 |---|---|---|
-| gcode/Box_final_MK4_06.bgcode | 1 komplette Box (Unterteil, Deckel, Schirmbecher, Klappe, Arm) | 1 h 20 min, 56 g |
-| gcode/Rig_Modul_MK4_06.bgcode | 1 Rig-Modul (für 2 Boxen) | 54 min, 34 g |
-| gcode/Rig_Modul_plus_Bruecke_MK4_06.bgcode | 1 Modul + Brücke | 1 h 10 min, 45 g |
+| gcode/Box_final_MK4_06.bgcode | 1 komplette Box (Unterteil, Deckel, Schirmbecher, Klappe, Arm) | 1 h 42 min, 67 g |
+| gcode/Rig_Modul_MK4_06.bgcode | 1 Rig-Modul (für 2 Boxen) | 56 min, 36 g |
+| gcode/Rig_Modul_plus_Bruecke_MK4_06.bgcode | 1 Modul + Brücke | 1 h 12 min, 47 g |
 
-**2 Boxen:** 2 × Box + 1 × Modul → ca. 230 g.
-**4 Boxen:** 4 × Box + 1 × Modul + 1 × Modul mit Brücke → ca. 470 g. Das zweite Modul wird um 180° gedreht danebengelegt (Antennenseiten zeigen nach außen), die Brücke kommt obendrauf, ihre 4 Stifte stecken in den Innenkanten beider Module. Klettgurte laufen durch die Schlitze von Brücke und Modulen gemeinsam.
+**2 Boxen:** 2 × Box + 1 × Modul → ca. 250 g.
+**4 Boxen:** 4 × Box + 1 × Modul + 1 × Modul mit Brücke → ca. 470 g. Das zweite Modul wird um 180° gedreht danebengelegt (Antennenseiten zeigen nach außen), die Brücke kommt obendrauf, ihre 4 Stifte stecken in den Innenkanten beider Module. Klettgurte laufen durch die Schlitze von Brücke und Modulen gemeinsam. 4 Boxen gesamt ca. 510 g.
 
 ## Änderungen nach dem Testdruck
+- **Army-Crate-Gehäuse:** Eckschutz über die volle Höhe (2 mm, schützt auch die Deckelecken), umlaufende Bänder unten und oben, senkrechte Rippen (1,5 mm). Außenmaß 107 × 71 × 34 mm. Rig-Führungen entsprechend weiter.
 - **Schirmfach:** jetzt ein eigener **Schirmbecher**, der aufrecht ohne Überhang gedruckt wird (Rand mit 45°-Schräge). Der Deckel hat nur noch eine Öffnung. Becher von innen in die Öffnung stecken, dann Deckel aufsetzen; der Rand hält ihn gegen den Zug des Schirms.
 - **Klappe:** 1,6 mm statt 1,2 mm, durchgehende Rastleisten.
 - **Deckel-Rastung:** 4 federnde **Schnapphaken**, die in Fenster in der Wand einrasten (vorher kleine Noppen). Öffnen: Haken durch die Fenster mit einem Schraubendreher eindrücken.
