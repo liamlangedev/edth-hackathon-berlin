@@ -3,7 +3,10 @@
 - [Hardware and embedded developer — English README](hardware-embedded-README.md) — current baseline, new modular-sensor requirements, tasks and handover.
 
 - [Implementierungsauftrag für den nächsten Claude](claude-implementation-handoff.md) — acht Phasen mit Datenvertrag, Migration, geografischer Ansicht, Erfolgsprüfung und Übergabe.
-- [Lokales Dashboard, Anschluss und API](local-platform.md)
+- [Nachweisstand der Umsetzung](nachweisstand.md) — was je Phase funktioniert, womit geprüft, was offen ist.
+- [Lokales Dashboard, Anschluss und API](local-platform.md) — Start, Migration, Begriffe, Datenvertrag Schema 2, CC1101-Anbindung, API.
+- [Schichtwechsel, Übernahme und Wiederherstellung](uebergabe-anleitung.md)
+- [Vergleich und Tageslauf](vergleichsversuch.md) — Versuchsprotokolle, Fremdsoftware, Lasttests in [nachweise/](nachweise/).
 - [Systemreview der Laptop-Plattform](platform-review.md)
 
 - [Aktuelle Produktidee und Mentorenfragen](product-direction.md)

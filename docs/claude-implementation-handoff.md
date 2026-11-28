@@ -1,5 +1,7 @@
 # Implementierungsauftrag für Claude auf fusion-all
 
+**Nachweisstand:** [nachweisstand.md](nachweisstand.md) (28.11.2026). Abgehakt ist nur, was dort einen Nachweis hat.
+
 ## Auftrag und Ergebnis
 
 Entwickle den vorhandenen lokalen Prototyp zu einer überprüfbaren Plattform für einen zivilen Sensorversuch. Der durchgängige Ablauf umfasst erwartete Stationen erfassen, Daten aufnehmen, den Kenntnisstand auf einer geografischen Karte und in einer Liste zeigen, begründete Prüfschritte anbieten, Erfolg anhand vorher vereinbarter Kriterien feststellen und den Lauf an eine zweite Person übergeben.
@@ -52,12 +54,12 @@ Beim erneuten Bestandsabgleich wurde [hardware/cc1101-433mhz bei c8d4a03](https:
 
 Die Nutzerklärung nennt „Big Sound“ und ein Flammenmodul als erste Kandidaten aus dem vorhandenen Kit. Genaue Typen und Ausgänge sind offen. Der [gemeinsame Sensorauftrag](hardware-software-handoff.md#gemeinsamer-auftrag-für-modulare-sensoren) beschreibt die gemeinsame Arbeit mit dem Embedded-Verantwortlichen. Phase 1 berücksichtigt Modulinstanzen und Messkanäle. Phase 3 setzt die Beschreibungen, Wertearten und Statusangaben um.
 
-- [ ] Versionierte Fähigkeitsbeschreibungen mit Station, Modulinstanz, Messkanal, Datentyp, belegter Einheit und Herkunft speichern.
-- [ ] Eine generische Ansicht aus dem Profil erzeugen. Ein zweites unterstütztes Modul erhält seine Standarddarstellung aus derselben Schnittstelle.
-- [ ] Fehler, nicht angeschlossen, unbekannt, boolescher Schwellwert und gültiger numerischer Nullwert eindeutig behandeln.
-- [ ] Neue Nachrichtentypen und Wertearten in API und Parser einführen und vorhandene numerische Ereignisse weiterhin lesbar halten.
-- [ ] Einen vorläufigen Fähigkeitsimport dem verwendeten Firmware-/Profilstand zuordnen. Eine später übertragene Beschreibung liefert denselben fachlichen Zustand.
-- [ ] Erfolgsanforderungen an erwartete Modulinstanz und Messgröße binden. Ungeklärte Einheit und fehlende Beschreibung bleiben im Ergebnis sichtbar.
+- [x] Versionierte Fähigkeitsbeschreibungen mit Station, Modulinstanz, Messkanal, Datentyp, belegter Einheit und Herkunft speichern.
+- [x] Eine generische Ansicht aus dem Profil erzeugen. Ein zweites unterstütztes Modul erhält seine Standarddarstellung aus derselben Schnittstelle.
+- [x] Fehler, nicht angeschlossen, unbekannt, boolescher Schwellwert und gültiger numerischer Nullwert eindeutig behandeln.
+- [x] Neue Nachrichtentypen und Wertearten in API und Parser einführen und vorhandene numerische Ereignisse weiterhin lesbar halten.
+- [x] Einen vorläufigen Fähigkeitsimport dem verwendeten Firmware-/Profilstand zuordnen. Eine später übertragene Beschreibung liefert denselben fachlichen Zustand.
+- [x] Erfolgsanforderungen an erwartete Modulinstanz und Messgröße binden. Ungeklärte Einheit und fehlende Beschreibung bleiben im Ergebnis sichtbar.
 
 Die vorhandene Python-/SQLite-Anwendung bleibt der Einstieg. Erweiterungen werden entlang der beschriebenen Datenverantwortung vorgenommen. Eine lokale Kartenbibliothek kann sinnvoll sein, ihre Dateien müssen für den vereinbarten Offlinebetrieb verfügbar sein. Eine Entscheidung für Framework, Cloudbetrieb oder ein neues Datenbanksystem braucht einen konkreten Befund, den der vorhandene Aufbau nicht lösen kann.
 
@@ -84,28 +86,28 @@ Die folgenden Felder beschreiben den benötigten Vertrag. Ihre genaue SQLite-Dar
 
 ### Migration und alte Aufzeichnungen
 
-- [ ] Datenbankschema versionieren und eine wiederholbar ausführbare Migration schreiben. Vor Eingriffen eine dokumentierte Sicherung erstellen. Ein abgebrochener Migrationsschritt darf beim nächsten Start keine halbfertigen Zuordnungen hinterlassen.
-- [ ] Bisherige Ereignisse einem als historisch erkennbaren Lauf zuordnen. Für unbekannte Adapter, Herkunft und Quellzeiten die Unbekanntheit erhalten. Frühere Rohdaten bleiben abrufbar.
-- [ ] Bestehende Stationskennungen auf unterschiedliche Schreibweisen prüfen. Ein abschließendes Leerzeichen ist heute möglich. Kollisionen erkennbar machen, bevor Kennungen zusammengeführt werden. Rohkennung und eine fachlich normalisierte Kennung sind verschiedene Angaben.
-- [ ] Bestehende `schemaVersion: 1`-Eingaben weiter annehmen. Zusätzliche Metadaten kompatibel ergänzen oder explizit versionieren. Das bisherige Funkpaketformat bleibt eine vom Hardware-Verantwortlichen zu bestätigende Eingabe.
+- [x] Datenbankschema versionieren und eine wiederholbar ausführbare Migration schreiben. Vor Eingriffen eine dokumentierte Sicherung erstellen. Ein abgebrochener Migrationsschritt darf beim nächsten Start keine halbfertigen Zuordnungen hinterlassen.
+- [x] Bisherige Ereignisse einem als historisch erkennbaren Lauf zuordnen. Für unbekannte Adapter, Herkunft und Quellzeiten die Unbekanntheit erhalten. Frühere Rohdaten bleiben abrufbar.
+- [x] Bestehende Stationskennungen auf unterschiedliche Schreibweisen prüfen. Ein abschließendes Leerzeichen ist heute möglich. Kollisionen erkennbar machen, bevor Kennungen zusammengeführt werden. Rohkennung und eine fachlich normalisierte Kennung sind verschiedene Angaben.
+- [x] Bestehende `schemaVersion: 1`-Eingaben weiter annehmen. Zusätzliche Metadaten kompatibel ergänzen oder explizit versionieren. Das bisherige Funkpaketformat bleibt eine vom Hardware-Verantwortlichen zu bestätigende Eingabe.
 
 ### Empfang, Wiederholung und Duplikate
 
 Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassungs-ID. Zwei tatsächliche Empfänge desselben Quellenpakets erhalten unterschiedliche Erfassungs-IDs. Die ursprüngliche Nachrichtenkennung hilft zu erkennen, ob die Nutzinformation schon bekannt ist. Sie ersetzt keine Erfassungs-ID.
 
-- [ ] Bei Wiederholung derselben Erfassungs-ID mit gleichem Inhalt das bisherige Ergebnis liefern. Gleiche Erfassungs-ID mit abweichendem Inhalt als Konflikt behandeln.
-- [ ] Gültigkeitsbereich von Quellen-, Neustart- und Nachrichtenkennung dokumentieren. Fehlt eine belastbare Identität, die Qualität der Duplikaterkennung ausweisen.
-- [ ] Gleiche Quellenkennung mit widersprüchlicher Nutzlast im Log nachvollziehbar machen. Bisher markiert die Datenbank auch unterschiedliche Meldungstypen mit gleicher ID als Duplikat.
-- [ ] Ereignis und zugehörige Zustandsänderung in einer Transaktion verarbeiten. Gleichzeitige Annahme und verlorene HTTP-Antworten brauchen reproduzierbare Ergebnisse.
+- [x] Bei Wiederholung derselben Erfassungs-ID mit gleichem Inhalt das bisherige Ergebnis liefern. Gleiche Erfassungs-ID mit abweichendem Inhalt als Konflikt behandeln.
+- [x] Gültigkeitsbereich von Quellen-, Neustart- und Nachrichtenkennung dokumentieren. Fehlt eine belastbare Identität, die Qualität der Duplikaterkennung ausweisen.
+- [x] Gleiche Quellenkennung mit widersprüchlicher Nutzlast im Log nachvollziehbar machen. Bisher markiert die Datenbank auch unterschiedliche Meldungstypen mit gleicher ID als Duplikat.
+- [x] Ereignis und zugehörige Zustandsänderung in einer Transaktion verarbeiten. Gleichzeitige Annahme und verlorene HTTP-Antworten brauchen reproduzierbare Ergebnisse.
 
 ### Zeit und Messwerte
 
-- [ ] Bekannte Quellzeiten normalisiert mit Zeitzone speichern. Eine kompakte von Python akzeptierte Zeitdarstellung darf nicht zu `NaN` im Browser führen.
-- [ ] Empfangszeit, Speicherzeit und Entstehungszeit erhalten getrennte Bedeutung. Empfangsreihenfolge über persistierte IDs sichern. Eine monotone Uhr erhält einen Prozess-/Sitzungsbezug, bevor ihre Werte über Neustarts verglichen werden.
-- [ ] Für Alter expliziten Betrachtungszeitpunkt verwenden. Plausibilität einer Quellzeit prüfen und zweifelhafte Werte kenntlich machen. Bei unbekannter Quellzeit steht das Datenalter als unbekannt im Zustand.
-- [ ] Messwerte je Kanal verarbeiten. Einen neu empfangenen, zeitlich unbekannten Wert und den letzten zeitlich eingeordneten Wert getrennt abrufbar halten. Ein verspäteter älterer Wert verdrängt keinen jüngeren datierten Wert.
-- [ ] Leere Telemetrie und Heartbeats erzeugen keine Sensormessung. Teilmeldungen aktualisieren nur ihre tatsächlich enthaltenen Kanäle. Änderungen der Einheit und entfernte Kanäle benötigen eine ausdrückliche Bedeutung im Vertrag.
-- [ ] Altersgrenze pro Kanal im Lauf speichern. Offene Nutzeranforderungen sichtbar lassen. Einen voreingestellten Demo-Grenzwert als Arbeitsannahme kennzeichnen und im Export erhalten.
+- [x] Bekannte Quellzeiten normalisiert mit Zeitzone speichern. Eine kompakte von Python akzeptierte Zeitdarstellung darf nicht zu `NaN` im Browser führen.
+- [x] Empfangszeit, Speicherzeit und Entstehungszeit erhalten getrennte Bedeutung. Empfangsreihenfolge über persistierte IDs sichern. Eine monotone Uhr erhält einen Prozess-/Sitzungsbezug, bevor ihre Werte über Neustarts verglichen werden.
+- [x] Für Alter expliziten Betrachtungszeitpunkt verwenden. Plausibilität einer Quellzeit prüfen und zweifelhafte Werte kenntlich machen. Bei unbekannter Quellzeit steht das Datenalter als unbekannt im Zustand.
+- [x] Messwerte je Kanal verarbeiten. Einen neu empfangenen, zeitlich unbekannten Wert und den letzten zeitlich eingeordneten Wert getrennt abrufbar halten. Ein verspäteter älterer Wert verdrängt keinen jüngeren datierten Wert.
+- [x] Leere Telemetrie und Heartbeats erzeugen keine Sensormessung. Teilmeldungen aktualisieren nur ihre tatsächlich enthaltenen Kanäle. Änderungen der Einheit und entfernte Kanäle benötigen eine ausdrückliche Bedeutung im Vertrag.
+- [x] Altersgrenze pro Kanal im Lauf speichern. Offene Nutzeranforderungen sichtbar lassen. Einen voreingestellten Demo-Grenzwert als Arbeitsannahme kennzeichnen und im Export erhalten.
 
 ## Reihenfolge der Umsetzung
 
@@ -113,10 +115,10 @@ Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassun
 
 **Dateien:** Zuerst `src/server.py`, passende Ergänzungen in `src/test_server.py`, danach die vorhandene HTML-/JS-Oberfläche.
 
-- [ ] Branch, SHAs, vorhandene Datenbank und lokale Änderungen feststellen. Die lokale Startanleitung auf dem aktuellen Stand prüfen.
-- [ ] Migration, Laufverwaltung und erwartete Stationen einschließlich Kanälen implementieren.
-- [ ] Für die Stationsübersicht Serverzustände bereitstellen. Erwartete stumme Stationen und unerwartete beobachtete Quellen sind erkennbar.
-- [ ] Einfache Liste mit Suche, Laufwahl und Detailansicht anbieten. Erwartung kann dokumentiert korrigiert werden, die frühere Fassung bleibt im Lauf nachvollziehbar.
+- [x] Branch, SHAs, vorhandene Datenbank und lokale Änderungen feststellen. Die lokale Startanleitung auf dem aktuellen Stand prüfen.
+- [x] Migration, Laufverwaltung und erwartete Stationen einschließlich Kanälen implementieren.
+- [x] Für die Stationsübersicht Serverzustände bereitstellen. Erwartete stumme Stationen und unerwartete beobachtete Quellen sind erkennbar.
+- [x] Einfache Liste mit Suche, Laufwahl und Detailansicht anbieten. Erwartung kann dokumentiert korrigiert werden, die frühere Fassung bleibt im Lauf nachvollziehbar.
 
 **Abnahme:** A, B und C sind erwartet. A meldet sich nie. B liefert einmal. C liefert weiter. Nach 2.001 Ereignissen und einem Dienstneustart bleiben alle drei in der Übersicht. Eine unerwartete Quelle D ist als beobachtet und noch nicht zugeordnet sichtbar. Wiederholung der Migration ändert keine IDs und verliert keine Aufzeichnung.
 
@@ -124,11 +126,11 @@ Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassun
 
 **Dateien:** Ereignisannahme und Transaktionen in `src/server.py`, serielle Verarbeitung und Verbindungszustände in `src/static/app.js`.
 
-- [ ] Die beschriebenen Erfassungs- und Quellenkennungen implementieren.
-- [ ] Formatfehler, Schreibfehler und unterbrochene Verbindung mit unterschiedlichen Zuständen anzeigen. Bei fehlgeschlagenem Speichern eine gültige Meldung mit ihrer Identität erhalten.
-- [ ] USB-Daten zuerst an Zeilengrenzen aufteilen. Die Längenprüfung bezieht sich auf eine einzelne verbleibende Zeile. UTF-8-Zeichen über Blockgrenzen erhalten.
-- [ ] Serverantworten und Browserpolling mit begrenzten Wartezeiten behandeln. Nach einem Abrufausfall den zuletzt bestätigten Zeitpunkt sichtbar zeigen und bereits bekannte Daten weiter altern lassen.
-- [ ] Eine Erfassungslücke mit Beginn und bekannter oder offener Dauer protokollieren. Aussagen über fehlende Messungen berücksichtigen diese Lücke.
+- [x] Die beschriebenen Erfassungs- und Quellenkennungen implementieren.
+- [x] Formatfehler, Schreibfehler und unterbrochene Verbindung mit unterschiedlichen Zuständen anzeigen. Bei fehlgeschlagenem Speichern eine gültige Meldung mit ihrer Identität erhalten.
+- [x] USB-Daten zuerst an Zeilengrenzen aufteilen. Die Längenprüfung bezieht sich auf eine einzelne verbleibende Zeile. UTF-8-Zeichen über Blockgrenzen erhalten.
+- [x] Serverantworten und Browserpolling mit begrenzten Wartezeiten behandeln. Nach einem Abrufausfall den zuletzt bestätigten Zeitpunkt sichtbar zeigen und bereits bekannte Daten weiter altern lassen.
+- [x] Eine Erfassungslücke mit Beginn und bekannter oder offener Dauer protokollieren. Aussagen über fehlende Messungen berücksichtigen diese Lücke.
 
 **Abnahme:** Ein Textstrom mit 1.100 kurzen Zeilen ergibt bei unterschiedlichen Leseblöcken dieselben Empfangsvorgänge. Eine zu lange Zeile und ein am Ende abgebrochener Datensatz haben einen erklärten Ausgang. Datenbank-Schreibausfall und eine verlorene Antwort nach Commit verfälschen weder Nutzlast noch Anzahl der Empfangsvorgänge. Zwei Browser dürfen nicht unbeabsichtigt dieselbe Aufnahme als zwei verschiedene reale Empfänge ausgeben, wenn sie denselben Adapter über denselben gemeinsamen Aufnahmeprozess beobachten.
 
@@ -136,11 +138,11 @@ Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassun
 
 **Dateien:** Auswertungslogik im Server oder einer tatsächlich benötigten Domain-Datei, Darstellung in den bestehenden statischen Dateien.
 
-- [ ] Den beschriebenen Kanalzustand und die deterministische Zeitbewertung implementieren.
-- [ ] Für erwartete Quelle ohne Empfang, veralteten Messkanal, unbekannte Quellzeit, Identitätskonflikt und Erfassungslücke je eine dokumentierte Regel ergänzen.
-- [ ] Hinweise nach Regel, Lauf und betroffenem Gegenstand bündeln. Erneute Auswertung aktualisiert den bestehenden Hinweis.
-- [ ] Jeden Hinweis mit Beleg, Zeit, Grenzwert, offener Information und einem konkreten Prüfschritt darstellen. Ein Nutzer kann den Beleg direkt öffnen.
-- [ ] Bestätigung durch einen Nutzer und Behebung durch neue Daten getrennt protokollieren. Ein manuell bestätigter Hinweis kann fachlich weiter bestehen.
+- [x] Den beschriebenen Kanalzustand und die deterministische Zeitbewertung implementieren.
+- [x] Für erwartete Quelle ohne Empfang, veralteten Messkanal, unbekannte Quellzeit, Identitätskonflikt und Erfassungslücke je eine dokumentierte Regel ergänzen.
+- [x] Hinweise nach Regel, Lauf und betroffenem Gegenstand bündeln. Erneute Auswertung aktualisiert den bestehenden Hinweis.
+- [x] Jeden Hinweis mit Beleg, Zeit, Grenzwert, offener Information und einem konkreten Prüfschritt darstellen. Ein Nutzer kann den Beleg direkt öffnen.
+- [x] Bestätigung durch einen Nutzer und Behebung durch neue Daten getrennt protokollieren. Ein manuell bestätigter Hinweis kann fachlich weiter bestehen.
 
 **Abnahme:** Heartbeat während einer Messpause, Duplikate, Teilmeldungen, fehlende Quellzeit, drei Sekunden vorgehende Quellzeit und die Folge „neuer datierter Wert → unbekannte Zeit → älterer datierter Wert“ sind abgedeckt. Leere Telemetrie stellt keine Messstelle erfolgreich. Eine Pause erzeugt einen fortlaufenden Hinweis mit Historie. Ungeklärte Zeitbasis oder Erfassungslücke erlaubt keine sichere Entwarnung.
 
@@ -148,12 +150,12 @@ Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassun
 
 **Dateien:** Positionsspeicherung/API im Server, Kartenansicht in den vorhandenen statischen Dateien, lokal benötigte Kartenassets mit dokumentierter Herkunft.
 
-- [ ] Positionsbeobachtungen mit Herkunft, Zeit und Genauigkeitsangabe speichern und importieren. Manuelle Eingaben und vorhandene externe Schätzungen sind nachvollziehbar beschriftet.
-- [ ] Koordinaten auf Typ und Wertebereich prüfen. Unbekannte Position und gültige Nullkoordinaten unterscheiden.
-- [ ] Karte, Stationsliste und Ereignisdetail miteinander verknüpfen. Alte Positionen tragen ihren damaligen Zeitpunkt. Unbekanntheit bleibt über die Liste auffindbar.
-- [ ] Gemeldete Verbindungen mit Richtung, Beobachter soweit bekannt, Zeit und öffnendem Ereignisbeleg anzeigen. Betrachtungszeitpunkt und Konfiguration bestimmen, welche Historie sichtbar ist.
-- [ ] Bei vielen Markern gruppieren und Suche/Filter erhalten. Kartenhintergrund für den vereinbarten zivilen Ausschnitt offline nutzbar machen. Quelle und Nutzungsbedingungen der Kartendaten dokumentieren.
-- [ ] Positionsqualität als Eingang für die Erfolgsprüfung verfügbar machen. Welche Genauigkeit genügt, wird pro Nutzerauftrag festgelegt. Eine externe grobe Schätzung trägt ihre Herkunft und bekannte Unsicherheit.
+- [x] Positionsbeobachtungen mit Herkunft, Zeit und Genauigkeitsangabe speichern und importieren. Manuelle Eingaben und vorhandene externe Schätzungen sind nachvollziehbar beschriftet.
+- [x] Koordinaten auf Typ und Wertebereich prüfen. Unbekannte Position und gültige Nullkoordinaten unterscheiden.
+- [x] Karte, Stationsliste und Ereignisdetail miteinander verknüpfen. Alte Positionen tragen ihren damaligen Zeitpunkt. Unbekanntheit bleibt über die Liste auffindbar.
+- [x] Gemeldete Verbindungen mit Richtung, Beobachter soweit bekannt, Zeit und öffnendem Ereignisbeleg anzeigen. Betrachtungszeitpunkt und Konfiguration bestimmen, welche Historie sichtbar ist.
+- [ ] Bei vielen Markern gruppieren und Suche/Filter erhalten. Kartenhintergrund für den vereinbarten zivilen Ausschnitt offline nutzbar machen. Quelle und Nutzungsbedingungen der Kartendaten dokumentieren. *Offen: Gruppierung, Suche und Fehlerzustand umgesetzt; ein Offline-Kartenausschnitt mit Lizenz liegt noch nicht vor (siehe local-platform.md).*
+- [x] Positionsqualität als Eingang für die Erfolgsprüfung verfügbar machen. Welche Genauigkeit genügt, wird pro Nutzerauftrag festgelegt. Eine externe grobe Schätzung trägt ihre Herkunft und bekannte Unsicherheit.
 
 **Abnahme:** Eine Station ohne Position, eine mit alter manueller Position und eine mit bestätigter aktueller Position erscheinen mit korrektem Kenntnisstand. Ein späteres Positionsupdate ändert keinen früheren Replay-Zeitpunkt. Verbindungslinien öffnen ihre tatsächlichen Ereignisse auch jenseits der jüngsten Journalzeilen. Ohne Internet bleiben die vereinbarte Karte und die Stationsliste nutzbar. Ein fehlender Kartenhintergrund hat einen sichtbaren Fehlerzustand.
 
@@ -161,12 +163,12 @@ Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassun
 
 **Dateien:** `src/wind.py` (fertig), `src/server.py` (`GET /api/wind`, `POST /api/flight-plan`, fertig), `src/static/app.js` und `src/static/index.html` (Oberfläche), `data/wind-forecast-sample.json` (Offline-Profil, fertig). Spezifikation und Datenverträge stehen im [Fusion-Plan, Abschnitte 4.4/4.5 und F6](claude-fusion-plan.md#44-wind-profile-contract).
 
-- [ ] Startpunkt wählen, Ziel setzen, Modus (`float`/`lift`), Druckfläche und Ankunftszeit einstellen.
-- [ ] Modellierte Spur als Linie auf der Karte zeichnen, mit einem dauerhaften Hinweis `MODELLED — NOT A MEASUREMENT`, Quelle, Modell und Abrufzeit.
-- [ ] Kandidaten-Release-Zeitpunkte mit Fehlabstand und Empfindlichkeitsbreite als sortierte Liste zeigen.
-- [ ] Ohne Netz auf das aufgezeichnete Profil aus `data/` zurückfallen und dies sichtbar machen, statt still zu scheitern.
-- [ ] Eine Driftausführung als eigenes Artefakt halten; sie darf gemessene Stationen, Verbindungen oder Messwerte nicht verändern.
-- [ ] Eine modellierte Spur mit einem tatsächlich verfolgten Flug oder einer belegten Referenztrajektorie vergleichen und die Abweichung protokollieren. Vorher bleibt die Genauigkeit ungeprüft.
+- [x] Startpunkt wählen, Ziel setzen, Modus (`float`/`lift`), Druckfläche und Ankunftszeit einstellen.
+- [x] Modellierte Spur als Linie auf der Karte zeichnen, mit einem dauerhaften Hinweis `MODELLED — NOT A MEASUREMENT`, Quelle, Modell und Abrufzeit.
+- [x] Kandidaten-Release-Zeitpunkte mit Fehlabstand und Empfindlichkeitsbreite als sortierte Liste zeigen.
+- [ ] Ohne Netz auf das aufgezeichnete Profil aus `data/` zurückfallen und dies sichtbar machen, statt still zu scheitern. *API-Rückfall getestet; Banner in der Oberfläche nicht im Browser ausgelöst.*
+- [x] Eine Driftausführung als eigenes Artefakt halten; sie darf gemessene Stationen, Verbindungen oder Messwerte nicht verändern.
+- [ ] Eine modellierte Spur mit einem tatsächlich verfolgten Flug oder einer belegten Referenztrajektorie vergleichen und die Abweichung protokollieren. Vorher bleibt die Genauigkeit ungeprüft. *Offen: keine Referenztrajektorie.*
 
 **Abnahme:** Dasselbe aufgezeichnete Profil ergibt in CLI, API und Oberfläche dieselbe Spur. Bei abgeschaltetem Netz verwendet die Oberfläche das aufgezeichnete Profil und zeigt dessen Herkunft. Die Karte zeigt Spur und Release-Fenster mit Modellkennzeichen. Eine Driftausführung ändert keinen gemessenen Zustand. Eine größere angenommene Windunsicherheit verbreitert die Breite, eine kleinere verengt sie.
 
@@ -174,43 +176,43 @@ Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassun
 
 **Dateien:** Laufanforderungen und Ergebnisberechnung im Server, Ergebnisübersicht in der Anwendung.
 
-- [ ] Vor Versuchsbeginn erwartete Stationen, erforderliche Messkanäle, zulässiges Alter, gegebenenfalls Ortsanforderung und Abnahmezeitpunkt erfassen.
-- [ ] Ergebnisse pro Station mit einzelnen belegten Kriterien darstellen. Mindestens „erfüllt“, „nicht erfüllt“ und „unbekannt“ unterstützen. Eine fachliche Anforderung mit unbekanntem Ergebnis verhindert eine vollständige Abnahme.
-- [ ] Fehlende Erfassung und fehlende Quelle für die Ergebnisinterpretation unterscheidbar machen. Ein unbekanntes Ergebnis im Gesamtbericht erhalten.
-- [ ] Gesamtzahlen gegen den Sollbestand berechnen. Unerwartete Quellen separat zeigen. Ein zusätzlich gefundener Knoten verbessert nicht automatisch den Anteil erfüllter erwarteter Messstellen.
-- [ ] Zeit bis zur ersten nutzbaren Messstelle und bis zum vereinbarten Gesamtergebnis ausweisen, soweit der Lauf diese Informationen belegt. Arbeitsaufwand, Vorbereitungszeit und Ausgaben dokumentierbar machen.
-- [ ] Erfolgsanforderungen versionieren. Nachträglich geänderte Grenzen erscheinen als neue Bewertung mit Bezug auf die verwendete Fassung.
+- [x] Vor Versuchsbeginn erwartete Stationen, erforderliche Messkanäle, zulässiges Alter, gegebenenfalls Ortsanforderung und Abnahmezeitpunkt erfassen.
+- [x] Ergebnisse pro Station mit einzelnen belegten Kriterien darstellen. Mindestens „erfüllt“, „nicht erfüllt“ und „unbekannt“ unterstützen. Eine fachliche Anforderung mit unbekanntem Ergebnis verhindert eine vollständige Abnahme.
+- [x] Fehlende Erfassung und fehlende Quelle für die Ergebnisinterpretation unterscheidbar machen. Ein unbekanntes Ergebnis im Gesamtbericht erhalten.
+- [x] Gesamtzahlen gegen den Sollbestand berechnen. Unerwartete Quellen separat zeigen. Ein zusätzlich gefundener Knoten verbessert nicht automatisch den Anteil erfüllter erwarteter Messstellen.
+- [x] Zeit bis zur ersten nutzbaren Messstelle und bis zum vereinbarten Gesamtergebnis ausweisen, soweit der Lauf diese Informationen belegt. Arbeitsaufwand, Vorbereitungszeit und Ausgaben dokumentierbar machen.
+- [x] Erfolgsanforderungen versionieren. Nachträglich geänderte Grenzen erscheinen als neue Bewertung mit Bezug auf die verwendete Fassung.
 
 **Abnahme:** Drei erwartete Stationen liefern jeweils vollständige aktuelle Daten, nur einen Heartbeat beziehungsweise eine zeitlich unklare Messung. Das Ergebnis nennt die Unterschiede und die offene Information. Ein geänderter Betrachtungszeitpunkt kann Messungen veralten lassen. Der Bericht nennt Nenner, Zähler, Zeitpunkt und Kriterienfassung. Ein Lauf mit null nutzbaren Stationen bleibt ein darstellbares Ergebnis.
 
 ### Phase 6 · Historie, Export, Replay und Wiederherstellung
 
-- [ ] Journal mit stabiler Pagination und direktem Ereignisabruf ergänzen. Neue Eingänge erhalten Fokus, geöffnete Details und den untersuchten Ausschnitt.
-- [ ] Zusammenfassungen und Journal aus derselben fachlichen Logik ableiten. Abrufantworten in ihrem Versions-/Zeitbezug prüfen, bevor sie einen jüngeren Browserstand ersetzen.
-- [ ] Export mit konsistenter Datenbankgrenze, Laufkonfiguration, Sollbestand, Positionshistorie und expliziter Auswahl zusätzlicher Projektnotizen erstellen.
-- [ ] Exporte nach Umfang begrenzen oder stückweise schreiben/lesen. Unterstützte Exporte müssen wieder geöffnet werden können. Die bisherige Grenze von 20 MB mit dem Exportverhalten abgleichen.
-- [ ] Replay-Zeit über den gesamten Lauf einschließlich ereignisloser Phasen wählen lassen. Belegversion, Konfiguration und Quellenzeiten erhalten.
-- [ ] Im Replay klar benennen, ob „Exportieren“ das geöffnete Archiv oder den aktuellen lokalen Lauf exportiert.
-- [ ] Import vollständig prüfen, bevor vorhandener nutzbarer Stand verändert wird. Teilfehler haben einen sichtbaren Ausgang.
+- [x] Journal mit stabiler Pagination und direktem Ereignisabruf ergänzen. Neue Eingänge erhalten Fokus, geöffnete Details und den untersuchten Ausschnitt.
+- [x] Zusammenfassungen und Journal aus derselben fachlichen Logik ableiten. Abrufantworten in ihrem Versions-/Zeitbezug prüfen, bevor sie einen jüngeren Browserstand ersetzen.
+- [x] Export mit konsistenter Datenbankgrenze, Laufkonfiguration, Sollbestand, Positionshistorie und expliziter Auswahl zusätzlicher Projektnotizen erstellen.
+- [x] Exporte nach Umfang begrenzen oder stückweise schreiben/lesen. Unterstützte Exporte müssen wieder geöffnet werden können. Die bisherige Grenze von 20 MB mit dem Exportverhalten abgleichen.
+- [x] Replay-Zeit über den gesamten Lauf einschließlich ereignisloser Phasen wählen lassen. Belegversion, Konfiguration und Quellenzeiten erhalten.
+- [x] Im Replay klar benennen, ob „Exportieren“ das geöffnete Archiv oder den aktuellen lokalen Lauf exportiert.
+- [x] Import vollständig prüfen, bevor vorhandener nutzbarer Stand verändert wird. Teilfehler haben einen sichtbaren Ausgang.
 
 **Abnahme:** Ein Lauf mit einer letzten Meldung bei Sekunde 5 kann bei Sekunde 40 ausgewertet werden. Derselbe Zeitpunkt ergibt nach Export und Wiederherstellung dieselben Stations-, Kanal-, Positions- und Erfolgszustände. Ein Export jenseits der bisherigen Importgrenze sowie eine beschädigte Datei sind abgedeckt. Die offene Live-Aufnahme wird beim Betrachten eines Archivs als eigener Zustand geführt.
 
 ### Phase 7 · Schichtwechsel und Teamentscheidungen
 
-- [ ] Aufgaben mit Lauf oder betroffener Station verknüpfen, wenn dieser Bezug vorhanden ist. Frage, Verantwortlicher, Beleg und nächster Prüfschritt sind in der Detailansicht erreichbar.
-- [ ] Bei wesentlichen Entscheidungen frühere Fassung und Änderungsgrund erhalten. Optimistische Versionsprüfung weiter verwenden.
-- [ ] Übergabebericht mit Sollbestand, letzter bestätigter Aufnahme, offenen Hinweisen und Zuständigkeiten erstellen. Im Export personenbezogene Teamnotizen gesondert auswählbar machen.
-- [ ] Einen tatsächlichen Wiederherstellungs- und Übernahmeablauf dokumentieren. Zugang zum Laptop und zur Anwendung gehört in die Anleitung.
+- [x] Aufgaben mit Lauf oder betroffener Station verknüpfen, wenn dieser Bezug vorhanden ist. Frage, Verantwortlicher, Beleg und nächster Prüfschritt sind in der Detailansicht erreichbar.
+- [x] Bei wesentlichen Entscheidungen frühere Fassung und Änderungsgrund erhalten. Optimistische Versionsprüfung weiter verwenden.
+- [x] Übergabebericht mit Sollbestand, letzter bestätigter Aufnahme, offenen Hinweisen und Zuständigkeiten erstellen. Im Export personenbezogene Teamnotizen gesondert auswählbar machen.
+- [x] Einen tatsächlichen Wiederherstellungs- und Übernahmeablauf dokumentieren. Zugang zum Laptop und zur Anwendung gehört in die Anleitung.
 
 **Abnahme:** Eine zweite Person startet mit einer kurzen Anleitung und beantwortet ohne mündliche Hilfe, welche erwarteten Messstellen fehlen, welche letzte Messung brauchbar war, welche Zeitspanne unbekannt ist und wer den offenen Prüfschritt übernimmt. Durchführung und Hilfeversuche werden protokolliert. Bei fehlender Testperson bleibt die Nutzungsabnahme offen, die implementierte Software erhält ihren eigenen Nachweisstand.
 
 ### Phase 8 · Vergleich und Tageslauf
 
-- [ ] Dieselbe Diagnoseaufgabe mit sortierter Liste und mit Karte/Hinweisen untersuchen. Gleich schwere Fälle und wechselnde Reihenfolge verwenden.
-- [ ] Vorhandene Software anhand der Vergleichsquellen im Fusion-TODO auf dieselbe Aufgabe prüfen. Tatsächlich notwendige Integrationsarbeit mitrechnen. Fehlende Zugriffsmöglichkeit dokumentieren.
-- [ ] Softwarelast anhand eindeutiger synthetischer IDs durchspielen. Referenzgerät, Rate, Laufzeit, Verzögerungen, fehlende IDs, Exportgröße und Ressourcenverbrauch protokollieren.
-- [ ] Den echten Lauf mit realen Daten durchführen, wenn Hardwareübergabe und Testperson verfügbar sind. Anzahl, Dauer und Umgebung genau angeben.
-- [ ] Vorbereitungsstunden, Nutzerhilfe, Übernahmeaufwand und tatsächlich nutzbare Messstellen zusammen auswerten. Das Tagesziel nur anhand des vereinbarten Zeitfensters bewerten.
+- [ ] Dieselbe Diagnoseaufgabe mit sortierter Liste und mit Karte/Hinweisen untersuchen. Gleich schwere Fälle und wechselnde Reihenfolge verwenden. *Offen: Protokoll in vergleichsversuch.md, keine Testpersonen.*
+- [ ] Vorhandene Software anhand der Vergleichsquellen im Fusion-TODO auf dieselbe Aufgabe prüfen. Tatsächlich notwendige Integrationsarbeit mitrechnen. Fehlende Zugriffsmöglichkeit dokumentieren. *Schreibtischprüfung in vergleichsversuch.md; praktischer Versuch mit CC1101 nicht möglich (Meshtastic/MeshMonitor setzen LoRa voraus).*
+- [x] Softwarelast anhand eindeutiger synthetischer IDs durchspielen. Referenzgerät, Rate, Laufzeit, Verzögerungen, fehlende IDs, Exportgröße und Ressourcenverbrauch protokollieren.
+- [ ] Den echten Lauf mit realen Daten durchführen, wenn Hardwareübergabe und Testperson verfügbar sind. Anzahl, Dauer und Umgebung genau angeben. *Offen: Hardwareübergabe und Testperson fehlen.*
+- [ ] Vorbereitungsstunden, Nutzerhilfe, Übernahmeaufwand und tatsächlich nutzbare Messstellen zusammen auswerten. Das Tagesziel nur anhand des vereinbarten Zeitfensters bewerten. *Offen: Felder vorhanden, keine echten Daten.*
 
 **Abnahme:** Der Abschlussbericht zeigt richtige Diagnosen, falsche Entwarnungen, benötigte Hilfe, Zeit und Aufwand für die verglichenen Abläufe. Die Entscheidung lautet begründet „weiter ausbauen“, „auf die nachgewiesene Integrationslücke begrenzen“ oder „Annahme verwerfen“. Offene Nutzertests und echte Laufdaten bleiben sichtbar.
 

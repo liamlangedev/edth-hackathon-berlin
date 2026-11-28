@@ -10,10 +10,10 @@ Der Nutzer bestätigt, dass der letzte Commit des Hardwarebranches läuft. USB m
 
 ### Aufgabe für Claude im Softwareteil
 
-- [ ] Die dokumentierten seriellen Textzeilen als Eingabe übernehmen und den ursprünglichen Text erhalten. Die bestehende Firmware ist die Referenz für das Ausgabeformat.
-- [ ] Wenn der Empfänger am Laptop verfügbar ist, einige echte Zeilen in der Plattform speichern. „Mitschnitt“ bezeichnet diese gespeicherten Ausgabezeilen. Die Softwareanbindung erhält ihren eigenen Nachweisstand.
-- [ ] Die im Code erkennbare Bedeutung der Felder im Parser und der Oberfläche abbilden.
-- [ ] Neustart und Überlauf bei der Auswertung berücksichtigen. Ein zurückgesetzter Zähler allein erlaubt keine eindeutige Unterscheidung zwischen altem Paket und neu gestarteter Quelle. Diese Unsicherheit bleibt sichtbar.
+- [x] Die dokumentierten seriellen Textzeilen als Eingabe übernehmen und den ursprünglichen Text erhalten. Die bestehende Firmware ist die Referenz für das Ausgabeformat. *Nachweis:* `src/static/capture.js` (`parseCc1101`), Test „documented CC1101 receiver output …“ in `src/test_capture.cjs` gegen das gekennzeichnete Fixture `data/fixtures/cc1101-receiver-documented.txt`. Jede Zeile behält `raw`.
+- [ ] Wenn der Empfänger am Laptop verfügbar ist, einige echte Zeilen in der Plattform speichern. „Mitschnitt“ bezeichnet diese gespeicherten Ausgabezeilen. Die Softwareanbindung erhält ihren eigenen Nachweisstand. *Offen: Empfänger in dieser Sitzung nicht angeschlossen.*
+- [x] Die im Code erkennbare Bedeutung der Felder im Parser und der Oberfläche abbilden. *Nachweis:* Zuordnungstabelle in [local-platform.md](local-platform.md#dokumentierte-cc1101-ausgabe).
+- [x] Neustart und Überlauf bei der Auswertung berücksichtigen. *Nachweis:* Regel `sequence-reset`, Test `test_falling_counter_without_boot_id_stays_ambiguous`. Ein zurückgesetzter Zähler allein erlaubt keine eindeutige Unterscheidung zwischen altem Paket und neu gestarteter Quelle. Diese Unsicherheit bleibt sichtbar.
 
 | Bestehendes Feld | Bedeutung aus dem Quellcode |
 |---|---|
@@ -168,6 +168,30 @@ Das Beispiel dient ausschließlich der Formatbeschreibung. Der Temperaturwert is
 Der Laptop ergänzt seine Empfangszeit. Die Uptime eines ESP32 ist keine UTC-Zeit. Eine durch das Relais neu vergebene Kennung identifiziert dessen Weiterleitungsereignis und ersetzt keine ursprüngliche Nachrichtenkennung.
 
 Bei fehlendem Parser wird die Ausgabe zunächst als `raw` gespeichert. Für eine sichere Duplikaterkennung verwendet der erste Softwarestand die Kombination aus `nodeId`, `bootId` und `messageId`. Fehlen diese Angaben, zeigt die Plattform die Einschränkung an.
+
+### Umgesetzter Softwarevertrag (Stand fusion-all, 28.11.2026)
+
+`schemaVersion: 1` bleibt unverändert gültig. `schemaVersion: 2` ergänzt Fähigkeitsbeschreibungen (`kind: "capabilities"`), Modulinstanzen, Wertearten (`numeric`/`raw`/`boolean`), Lesestatus (`ok`/`error`/`disconnected`/`unknown`) und gemeldete Positionen. Die vollständige Beschreibung steht in [local-platform.md](local-platform.md#datenvertrag-ereignis). Beispiel für die beiden genannten Kitmodule (Kanalnamen und Bedeutungen sind **Platzhalter**, bis der Aufbau sie bestätigt):
+
+```json
+{"schemaVersion": 2, "kind": "capabilities", "nodeId": "cc1101:1", "profileVersion": "kit-0.1",
+ "firmware": "hardware/cc1101-433mhz@<commit>",
+ "modules": [
+  {"module": "sound-1", "type": "Big Sound (Aufdruck)", "channels": [
+    {"channel": "level", "valueType": "raw", "unit": null, "meaning": "Analogausgang, ADC-Rohwert"},
+    {"channel": "triggered", "valueType": "boolean", "meaning": "Digitalausgang über Poti-Schwelle"}]},
+  {"module": "flame-1", "type": "Flammenmodul", "channels": [
+    {"channel": "detected", "valueType": "boolean", "meaning": "Digitalausgang"}]}]}
+```
+
+Messung dazu: `{"module": "sound-1", "channel": "level", "valueType": "raw", "value": 0}`. Lesefehler: `{"module": "flame-1", "channel": "detected", "valueType": "boolean", "status": "error"}`. Die Beschreibung kann alternativ einmalig per Datei importiert werden (`origin: "import"`). Sie ergibt denselben Zustand.
+
+### Minimale Rückfragen an Hardware/Firmware
+
+1. Gibt es eine Neustartkennung (z. B. Zufallswert beim Boot) für das Funkpaket? Ohne sie bleibt die Duplikaterkennung für CC1101-Quellen abgeschaltet. Ein fallender Zähler bleibt mehrdeutig (Hinweis `sequence-reset`).
+2. Welche Ausgänge haben „Big Sound“ und Flammenmodul am realen Aufbau (analog/digital, Pin), und wie sollen sie im Paket oder in der USB-Zeile erscheinen? Das Paket hat heute nur `value` (Uptime).
+3. Soll der Empfänger künftig JSON-Zeilen (`schemaVersion: 2`) ausgeben? Dann entfällt der Textparser. Die Textzeile bleibt als `raw` erhalten.
+4. Gibt es eine UTC-Zeitbasis an der Quelle (GPS/RTC)? Sonst bleibt das Datenalter jeder Messung „unbekannt“ und eine Abnahme „frisch“ ist nicht möglich. Die Erfolgsprüfung meldet dann `unknown`.
 
 ## Gemeinsamer Anschlussversuch
 

@@ -3,136 +3,343 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Mesh Workspace</title>
+    <title>Mesh Workspace – Sensorversuch</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
+    <script defer src="/capture.js"></script>
+    <script defer src="/map.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
-    <header>
-      <div>
-        <span class="eyebrow">EDTH BERLIN · FUSION</span>
+    <header class="top">
+      <div class="brand">
         <h1>Mesh Workspace</h1>
+        <span class="brandSub">Lokaler Sensorversuch, offline</span>
       </div>
-      <span id="mode" class="pill">LIVE · Keine Daten</span>
+      <div class="modeBlock">
+        <span id="mode" class="pill" role="status">Lade …</span>
+        <span id="modeNote" class="modeNote" hidden></span>
+      </div>
+      <div class="runBlock">
+        <label class="inline" for="runSelect">Lauf</label>
+        <select id="runSelect" aria-label="Lauf wählen"></select>
+        <a id="exportLink" class="button" href="#" download>Export</a>
+        <label class="check"><input id="exportWork" type="checkbox" /> Aufgaben &amp; Teamnotizen einschließen</label>
+        <label class="button fileButton" tabindex="0" id="importLabel">Log öffnen<input id="import" type="file" accept="application/json,.json" /></label>
+      </div>
     </header>
-    <nav aria-label="Ansichten">
-      <button class="selected" data-tab="network">Netzwerk</button
-      ><button data-tab="journal">Empfangsprotokoll</button
-      ><button data-tab="work">Aufgaben & Entscheidungen</button>
+
+    <section class="capture" aria-label="Erfassung">
+      <div class="captureFacts" id="captureFacts"></div>
+      <div class="captureControls">
+        <label>Adapter<input id="adapter" type="text" value="USB-Empfänger" maxlength="200" /></label>
+        <label>Baudrate<input id="baud" type="number" value="115200" min="1" /></label>
+        <button id="connect" class="primary" type="button">USB verbinden</button>
+        <button id="disconnect" type="button" disabled>Trennen</button>
+        <p id="serialHelp" class="hintText"></p>
+      </div>
+    </section>
+
+    <nav aria-label="Ansichten" id="tabs">
+      <button type="button" data-tab="uebersicht">Übersicht</button>
+      <button type="button" data-tab="karte">Karte</button>
+      <button type="button" data-tab="hinweise">Hinweise <span id="hintCount" class="count"></span></button>
+      <button type="button" data-tab="protokoll">Protokoll</button>
+      <button type="button" data-tab="ergebnis">Ergebnis</button>
+      <button type="button" data-tab="lauf">Lauf</button>
+      <button type="button" data-tab="aufgaben">Aufgaben</button>
+      <button type="button" data-tab="uebergabe">Übergabe</button>
     </nav>
+
+    <section class="timeBar" aria-label="Betrachtungszeitpunkt">
+      <strong>Betrachtungszeitpunkt</strong>
+      <button type="button" id="atNow">Jetzt</button>
+      <button type="button" id="atEnd" hidden>Laufende</button>
+      <button type="button" id="atAcceptance" hidden>Abnahmezeitpunkt</button>
+      <label class="inline">Zeit<input id="atInput" type="datetime-local" step="1" /></label>
+      <input id="atSlider" type="range" min="0" max="1" step="1" value="1" aria-label="Zeitpunkt im Lauf wählen" />
+      <output id="atLabel"></output>
+    </section>
+
     <main>
-      <div id="error" role="alert" hidden></div>
-      <section class="connection panel">
-        <div>
-          <strong id="connection">USB nicht verbunden</strong>
-          <p id="serialHelp">Empfangs-ESP32 per USB am Laptop anschließen.</p>
-        </div>
-        <div class="controls">
-          <label>Baudrate<input id="baud" type="number" value="115200" min="1" /></label
-          ><button id="connect" class="primary">USB verbinden</button
-          ><button id="disconnect" disabled>Trennen</button><button id="export">Exportieren</button
-          ><label class="fileButton"
-            >Log öffnen<input id="import" type="file" accept="application/json,.json" /></label
-          ><button id="live" hidden>Zurück zu Live</button>
-        </div>
-      </section>
-      <section id="replay" class="panel" hidden>
-        <label
-          >Replay-Zeitpunkt <output id="replayTime"></output
-          ><input id="cursor" type="range" min="0" value="0"
-        /></label>
-        <p>Originale Empfangszeiten aus dem geladenen Export.</p>
-      </section>
-      <section id="network" class="tab">
-        <div class="metrics">
-          <article><span>Stationen im Protokoll</span><strong id="nodeCount">0</strong></article>
-          <article><span>Empfangsereignisse</span><strong id="eventCount">0</strong></article>
-          <article><span>Erkannte Duplikate</span><strong id="duplicateCount">0</strong></article>
-          <article>
-            <span>Frischegrenze</span
-            ><label
-              ><input id="timeout" type="number" min="1" max="3600" value="15" /> Sekunden</label
-            >
-          </article>
-        </div>
-        <div class="columns">
-          <section class="panel">
-            <h2>Gemeldete Verbindungen</h2>
-            <p>
-              Pfadangaben aus empfangenen Ereignissen. Positionen im Diagramm dienen der Anordnung.
-            </p>
-            <canvas
-              id="graph"
-              width="800"
-              height="400"
-              aria-label="Diagramm gemeldeter Verbindungen"
-            ></canvas>
-            <div id="edges" class="edgeList"></div>
-          </section>
-          <section class="panel">
-            <h2>Stationen & Sensoren</h2>
-            <div id="nodes">
-              <p class="empty">Noch keine strukturierte Stationsmeldung empfangen.</p>
+      <div id="staleBanner" class="banner warn" role="status" hidden></div>
+      <div id="error" class="banner error" role="alert" hidden>
+        <span id="errorText"></span>
+        <button type="button" id="errorClose">Schließen</button>
+      </div>
+      <div id="notice" class="banner ok" role="status" hidden></div>
+
+      <section id="tab-uebersicht" class="tab" hidden>
+        <div id="totals" class="totals"></div>
+        <div class="split">
+          <section class="panel listPanel">
+            <div class="filters">
+              <label>Suche<input id="stSearch" type="search" placeholder="Kennung, Rolle, Zuständig" /></label>
+              <label>Bestand<select id="stExpected">
+                  <option value="">Alle</option>
+                  <option value="expected">Erwartet</option>
+                  <option value="unexpected">Unerwartet</option>
+                </select></label>
+              <label>Status<select id="stState">
+                  <option value="">Alle</option>
+                  <option value="heard">Gehört</option>
+                  <option value="never-heard">Nie gehört</option>
+                  <option value="not-due">Noch nicht fällig</option>
+                </select></label>
+              <label>Ergebnis<select id="stResult">
+                  <option value="">Alle</option>
+                  <option value="met">Erfüllt</option>
+                  <option value="not_met">Nicht erfüllt</option>
+                  <option value="unknown">Unbekannt</option>
+                </select></label>
             </div>
+            <div id="stationList" class="stationList"></div>
           </section>
+          <section class="panel detailPanel" id="stationDetail" aria-live="polite"></section>
         </div>
-        <p class="footnote">
-          Live-Ansicht der letzten 2.000 Ereignisse. Der Export enthält das gesamte gespeicherte
-          Protokoll. Datenalter setzt eine bekannte UTC-Zeitbasis der Quelle voraus.
-        </p>
       </section>
-      <section id="journal" class="tab" hidden>
-        <div class="panel">
-          <h2>Empfangsprotokoll</h2>
-          <p>Rohzeilen bleiben sichtbar. Ein fehlerhaftes Format erscheint als Parserhinweis.</p>
+
+      <section id="tab-karte" class="tab" hidden>
+        <div class="mapLayout">
+          <section class="panel mapPanel">
+            <div class="panelHead">
+              <h2>Karte der Stationen</h2>
+              <div class="toggles">
+                <label class="check"><input id="layerLinks" type="checkbox" checked /> Gemeldete Verbindungen</label>
+                <label class="check model"><input id="layerDrift" type="checkbox" checked /> Driftmodell (Modellschicht)</label>
+              </div>
+            </div>
+            <div id="mapBgState"></div>
+            <div id="map" class="map"></div>
+            <div id="mapLegend" class="legend"></div>
+            <div id="mapPickState" class="banner info" hidden></div>
+            <div id="linkDetail"></div>
+            <h3>Gemeldete Verbindungen</h3>
+            <p class="hintText">Eine Linie belegt, dass eine Verbindung gemeldet wurde. Ob sie jetzt nutzbar ist, sagt sie nicht.</p>
+            <div id="linkList"></div>
+          </section>
+          <aside class="mapSide">
+            <section class="panel">
+              <h2>Stationen ohne Position</h2>
+              <div id="noPosition"></div>
+            </section>
+            <section class="panel">
+              <h2>Position erfassen</h2>
+              <form id="posForm">
+                <label>Station<input name="station" list="stationIds" required maxlength="200" /></label>
+                <datalist id="stationIds"></datalist>
+                <div class="row2">
+                  <label>Breite (lat)<input name="lat" type="number" step="any" min="-90" max="90" /></label>
+                  <label>Länge (lon)<input name="lon" type="number" step="any" min="-180" max="180" /></label>
+                </div>
+                <button type="button" id="posPick">Auf Karte klicken</button>
+                <label>oder benanntes Gebiet<input name="area" maxlength="200" placeholder="z. B. Halle 2, Nordwand" /></label>
+                <div class="row2">
+                  <label>Herkunft<select name="source">
+                      <option value="manual">Manuell eingetragen</option>
+                      <option value="survey">Vermessen</option>
+                      <option value="reported">Von Station gemeldet</option>
+                      <option value="external-estimate">Externe Schätzung</option>
+                    </select></label>
+                  <label>Genauigkeit (m)<input name="accuracyM" type="number" step="any" min="0" placeholder="unbekannt" /></label>
+                </div>
+                <label>Beobachtet am (leer = jetzt)<input name="observedAt" type="datetime-local" step="1" /></label>
+                <label>Notiz<input name="note" maxlength="2000" /></label>
+                <label>Eingetragen von<input name="author" maxlength="200" data-author /></label>
+                <button class="primary" type="submit">Position speichern</button>
+                <p id="posState" class="hintText"></p>
+              </form>
+            </section>
+          </aside>
+        </div>
+
+        <section class="panel modelPanel" aria-label="Driftmodell">
+          <div class="panelHead">
+            <h2>Winddrift, Modellschicht</h2>
+            <span class="modelBadge">MODELLED — NOT A MEASUREMENT</span>
+          </div>
+          <p class="hintText">Rechnet eine Spur aus einer öffentlichen Windvorhersage. Das Ergebnis ist eine Modellausgabe und erscheint nie in Stationslisten, Ergebnissen oder Messwerten.</p>
+          <div class="modelGrid">
+            <form id="driftForm">
+              <div class="row2">
+                <label>Start Breite<input name="launchLat" type="number" step="any" min="-90" max="90" required /></label>
+                <label>Start Länge<input name="launchLon" type="number" step="any" min="-180" max="180" required /></label>
+              </div>
+              <button type="button" id="driftPickLaunch">Start auf Karte klicken</button>
+              <div class="row2">
+                <label>Ziel Breite (optional)<input name="targetLat" type="number" step="any" min="-90" max="90" /></label>
+                <label>Ziel Länge (optional)<input name="targetLon" type="number" step="any" min="-180" max="180" /></label>
+              </div>
+              <button type="button" id="driftPickTarget">Ziel auf Karte klicken</button>
+              <div class="row2">
+                <label>Modus<select name="mode">
+                    <option value="float">float: auf Druckfläche treiben</option>
+                    <option value="lift">lift: steigen, dann treiben</option>
+                  </select></label>
+                <label>Druckfläche (hPa)<select name="floatLevel">
+                    <option>1000</option><option>925</option><option selected>850</option><option>700</option><option>500</option>
+                  </select></label>
+              </div>
+              <div class="row2">
+                <label>Dauer (h)<input name="hours" type="number" step="any" min="0.1" max="48" value="2" required /></label>
+                <label>Steigrate (m/min)<input name="riseMetersPerMinute" type="number" step="any" min="1" value="300" required /></label>
+              </div>
+              <div class="row2">
+                <label>Startstunde im Profil<input name="startHour" type="number" step="1" min="0" value="0" required /></label>
+                <label>Windprofil<select name="profile" id="driftProfile"><option value="">Live-Vorhersage (Netz)</option></select></label>
+              </div>
+              <div class="row2">
+                <label>Angenommener Windfehler (Anteil)<input name="windError" type="number" step="any" min="0" max="1" value="0.15" required /></label>
+                <label>Angenommener Richtungsfehler (°)<input name="directionErrorDeg" type="number" step="any" min="0" max="180" value="10" required /></label>
+              </div>
+              <button class="primary" type="submit" id="driftSubmit">Drift modellieren</button>
+              <p id="driftState" class="hintText"></p>
+            </form>
+            <div>
+              <div id="driftResult"></div>
+              <h3>Frühere Modellläufe</h3>
+              <div id="driftRuns"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section id="tab-hinweise" class="tab" hidden>
+        <section class="panel">
+          <h2>Offene Hinweise</h2>
+          <p class="hintText">Bestätigen heißt: jemand hat den Hinweis gesehen. Geschlossen wird ein Hinweis nur, wenn neue Daten den Auslöser beheben.</p>
+          <div id="hints"></div>
+        </section>
+        <section class="panel">
+          <h2>Durch neue Daten behoben</h2>
+          <div id="resolvedHints"></div>
+        </section>
+      </section>
+
+      <section id="tab-protokoll" class="tab" hidden>
+        <section class="panel">
+          <div class="panelHead">
+            <h2>Empfangsprotokoll</h2>
+            <form id="eventLookup" class="lookup">
+              <label class="inline">Ereignis-Nr.<input name="id" type="number" min="1" step="1" required /></label>
+              <button type="submit">Öffnen</button>
+            </form>
+          </div>
+          <form id="journalFilter" class="filters">
+            <label>Suche im Inhalt<input name="q" type="search" /></label>
+            <label>Station<input name="station" list="stationIds" /></label>
+            <label>Typ<select name="kind">
+                <option value="">Alle</option>
+                <option value="telemetry">telemetry</option>
+                <option value="heartbeat">heartbeat</option>
+                <option value="capabilities">capabilities</option>
+                <option value="raw">raw</option>
+              </select></label>
+            <button type="submit" class="primary">Filtern</button>
+            <button type="button" id="journalReset">Filter löschen</button>
+          </form>
+          <p id="journalInfo" class="hintText"></p>
+          <button type="button" id="journalNew" class="newEvents" hidden></button>
           <div class="tableWrap">
-            <table>
+            <table class="journal">
               <thead>
-                <tr>
-                  <th>Empfangen</th>
-                  <th>Quelle</th>
-                  <th>Typ</th>
-                  <th>Details</th>
-                </tr>
+                <tr><th>Nr.</th><th>Empfangen</th><th>Quelle</th><th>Typ</th><th>Inhalt</th></tr>
               </thead>
-              <tbody id="events"></tbody>
+              <tbody id="journal"></tbody>
             </table>
+          </div>
+          <button type="button" id="journalOlder" hidden>Ältere laden</button>
+        </section>
+      </section>
+
+      <section id="tab-ergebnis" class="tab" hidden>
+        <div id="result"></div>
+      </section>
+
+      <section id="tab-lauf" class="tab" hidden>
+        <div class="runLayout">
+          <div>
+            <section class="panel">
+              <h2>Aktueller Lauf</h2>
+              <div id="runInfo"></div>
+            </section>
+            <section class="panel">
+              <h2>Neuen Lauf anlegen</h2>
+              <form id="runForm">
+                <label>Name<input name="name" required maxlength="200" /></label>
+                <label>Zweck<textarea name="purpose" rows="2" maxlength="2000"></textarea></label>
+                <label>Modus<select name="mode">
+                    <option value="live">Live: echte Aufnahme</option>
+                    <option value="test">Test: Probedaten, klar gekennzeichnet</option>
+                  </select></label>
+                <label class="check"><input name="copyConfig" type="checkbox" /> Sollbestand des geöffneten Laufs übernehmen</label>
+                <label>Angelegt von<input name="author" maxlength="200" data-author /></label>
+                <button class="primary" type="submit">Lauf anlegen und aktivieren</button>
+              </form>
+            </section>
+            <section class="panel">
+              <h2>Erfassungssitzungen und Lücken</h2>
+              <div id="sessions"></div>
+            </section>
+          </div>
+          <div>
+            <section class="panel">
+              <div class="panelHead">
+                <h2>Sollbestand und Kriterien</h2>
+                <span id="cfgVersion" class="badge"></span>
+              </div>
+              <div id="cfgState"></div>
+              <form id="cfgForm">
+                <div id="cfgEditor"></div>
+                <div class="saveBox">
+                  <label>Grund der Änderung (Pflicht)<input name="reason" maxlength="2000" required /></label>
+                  <label>Geändert von (Pflicht)<input name="author" maxlength="200" required data-author /></label>
+                  <div class="controls">
+                    <button class="primary" type="submit" id="cfgSave">Als neue Fassung speichern</button>
+                    <button type="button" id="cfgReload">Gespeicherte Fassung neu laden</button>
+                  </div>
+                </div>
+              </form>
+            </section>
+            <section class="panel">
+              <h2>Fassungen der Kriterien</h2>
+              <div id="cfgHistory"></div>
+            </section>
           </div>
         </div>
       </section>
-      <section id="work" class="tab" hidden>
-        <div class="columns">
+
+      <section id="tab-aufgaben" class="tab" hidden>
+        <div class="runLayout">
           <section class="panel">
-            <h2 id="formTitle">Aufgabe oder Entscheidung erfassen</h2>
+            <h2 id="workFormTitle">Aufgabe oder Entscheidung erfassen</h2>
             <form id="workForm">
-              <label
-                >Typ<select name="kind">
-                  <option value="task">Aufgabe</option>
-                  <option value="decision">Entscheidung</option>
-                </select></label
-              ><label
-                >Titel<input
-                  name="title"
-                  required
-                  maxlength="200"
-                  placeholder="Welchen ersten Kommunikationsbedarf prüfen wir?" /></label
-              ><label>Verantwortlich<input name="owner" maxlength="200" /></label
-              ><label
-                >Status<select name="status">
-                  <option value="open">Offen</option>
-                  <option value="active">In Arbeit / Prüfung</option>
-                  <option value="done">Erledigt / entschieden</option>
-                </select></label
-              ><label
-                >Begründung, Beleg und nächster Schritt<textarea
-                  name="notes"
-                  rows="6"
-                  maxlength="8000"
-                ></textarea>
-              </label>
+              <div class="row2">
+                <label>Typ<select name="kind">
+                    <option value="task">Aufgabe</option>
+                    <option value="decision">Entscheidung</option>
+                  </select></label>
+                <label>Status<select name="status">
+                    <option value="open">Offen</option>
+                    <option value="active">In Arbeit / Prüfung</option>
+                    <option value="done">Erledigt / entschieden</option>
+                  </select></label>
+              </div>
+              <label>Titel oder Frage<input name="title" required maxlength="200" /></label>
+              <div class="row2">
+                <label>Verantwortlich<input name="owner" maxlength="200" /></label>
+                <label>Bezug zum Lauf<select name="runId" id="workRun"></select></label>
+              </div>
+              <label>Betroffene Station<input name="station" list="stationIds" maxlength="200" /></label>
+              <label>Begründung und Notizen<textarea name="notes" rows="4" maxlength="8000"></textarea></label>
+              <label>Beleg (z. B. Ereignis-Nr.)<textarea name="evidence" rows="2" maxlength="8000"></textarea></label>
+              <label>Nächster Prüfschritt<textarea name="nextStep" rows="2" maxlength="8000"></textarea></label>
+              <label>Erneut prüfen, wenn …<input name="recheck" maxlength="8000" /></label>
+              <label id="workReasonLabel" hidden>Grund der Änderung<input name="reason" maxlength="2000" /></label>
+              <p id="workState" class="hintText"></p>
               <div class="controls">
-                <button class="primary" type="submit">Speichern</button
-                ><button id="cancelEdit" type="button">Zurücksetzen</button>
+                <button class="primary" type="submit">Speichern</button>
+                <button id="workCancel" type="button">Zurücksetzen</button>
               </div>
             </form>
           </section>
@@ -142,9 +349,30 @@
           </section>
         </div>
       </section>
+
+      <section id="tab-uebergabe" class="tab" hidden>
+        <section class="panel printArea">
+          <div class="panelHead noPrint">
+            <h2>Übergabebericht</h2>
+            <div class="controls">
+              <button type="button" id="handoverReload">Neu erstellen</button>
+              <button type="button" id="handoverSave">Als Markdown speichern</button>
+              <button type="button" id="handoverPrint">Drucken</button>
+            </div>
+          </div>
+          <article id="handover" class="handover"></article>
+        </section>
+      </section>
     </main>
-    <footer>
-      Lokaler Arbeitsstand · SQLite auf diesem Laptop · Hardwareformat gemeinsam abstimmen
-    </footer>
+
+    <dialog id="eventDialog" aria-labelledby="eventDialogTitle">
+      <div class="dialogHead">
+        <h2 id="eventDialogTitle">Ereignis</h2>
+        <button type="button" id="eventDialogClose">Schließen</button>
+      </div>
+      <div id="eventDialogBody"></div>
+    </dialog>
+
+    <footer>Lokaler Arbeitsstand, SQLite auf diesem Laptop. Zeiten in Ortszeit dieses Rechners.</footer>
   </body>
 </html>

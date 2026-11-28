@@ -2,89 +2,159 @@
 
 ## Start
 
-Im Repository mit Python 3.10 oder neuer starten.
+Im Repository mit Python 3.10 oder neuer starten. Es wird ausschließlich die Python-Standardbibliothek verwendet.
 
 ```bash
-python3 src/server.py
+python3 src/server.py            # Windows: python src/server.py
 ```
 
-Dashboard unter <http://localhost:8765> öffnen. Der Server verwendet ausschließlich die Python-Standardbibliothek. Für USB im Browser Chrome oder Edge verwenden. Die [Web Serial API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API) benötigt einen unterstützten Browser und einen sicheren Kontext, etwa localhost.
+Dashboard unter <http://localhost:8765> öffnen. Für USB im Browser Chrome oder Edge verwenden ([Web Serial API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API), sicherer Kontext localhost).
 
-SQLite speichert den Arbeitsstand unter `.local/workspace.sqlite3`. Dieser Ordner ist von Git ausgeschlossen. Beim Neustart bleiben Empfangsereignisse und Aufgaben erhalten. Ein anderes Protokoll kann mit `--db /pfad/zum/lauf.sqlite3` gewählt werden.
+SQLite speichert den Arbeitsstand unter `.local/workspace.sqlite3` (von Git ausgeschlossen). Ein anderes Protokoll wählt `--db /pfad/zum/lauf.sqlite3`, einen anderen Port `--port`.
 
-## ESP32 anschließen
+### Migration bestehender Daten
 
-1. Empfangs-ESP32 per USB am Laptop anschließen.
-2. Die tatsächliche Baudrate aus der Firmware eintragen. Der Vorschlag im Formular ist 115200 und muss mit der Firmware übereinstimmen.
-3. „USB verbinden“ wählen und den Port freigeben.
-4. Unter „Empfangsprotokoll“ die eingehenden Zeilen prüfen.
+Beim ersten Start mit einer Datenbank im alten Schema 1 passiert Folgendes:
 
-Jede Zeile wird als JSON gemäß [Übergabeformat](hardware-software-handoff.md) gelesen oder als Rohzeile gespeichert. Abgelehnte strukturierte Meldungen werden als Rohzeile mit Parserhinweis gespeichert. Verfügbare Herkunftsangaben müssen gemeinsam mit dem Firmware-Verantwortlichen zugeordnet werden.
+1. Eine vollständige Sicherung `workspace.backup-schema1-<Zeitstempel>.sqlite3` wird neben der Datenbank angelegt. Der Startbefehl gibt ihren Pfad aus.
+2. Alle Schemaänderungen und Zuordnungen laufen in **einer** Transaktion. Ein abgebrochener Start hinterlässt das unveränderte Schema 1. Der nächste Start migriert erneut (Test `test_interrupted_migration_leaves_schema1_intact`).
+3. Bisherige Ereignisse kommen in einen Lauf „Historische Aufzeichnung (vor Schema 2)“ mit Modus `historical`. Ereignis-IDs, Rohdaten und Aufgaben bleiben unverändert. Adapter, Sitzungen und Herkunft bleiben ausdrücklich unbekannt (`origin: legacy`, Erfassungsabdeckung „unbekannt“).
+4. Frühere Duplikatmarkierungen bleiben erhalten. Gleiche Kennung mit abweichendem Inhalt wird zusätzlich als `conflict` markiert.
+5. Ein weiterer Start ändert nichts (Schemaversion in `schema_meta`).
 
-Der Empfang läuft, solange der angeschlossene Browser geöffnet bleibt. Ein weiterer serieller Monitor kann denselben Port blockieren. Die USB-Verbindung zur tatsächlichen Hardware ist noch zu prüfen.
+## Begriffe
+
+| Begriff | Bedeutung in der Software |
+|---|---|
+| **Lauf** | Versuch mit Name, Zweck, Modus (`live`, `test`, `historical`, `archive`), Start/Ende und versionierter Konfiguration. Genau ein laufender `live`/`test`-Lauf ist aktiv und nimmt Ereignisse ohne `runId` an. Fehlt einer, entsteht beim ersten Ereignis „Ad-hoc-Lauf ohne Sollbestand“. |
+| **Konfiguration / Sollbestand** | Erwartete Stationen mit Rolle, Zuständigkeit, Messkanälen, Altersgrenzen; Ortsanforderung, Abnahmezeitpunkt, Aufwand, Rollen. Jede Änderung ist eine neue Fassung mit Autor, Grund und Zeitpunkt. Eine Auswertung verwendet die zum Betrachtungszeitpunkt gültige Fassung. |
+| **Erfassungssitzung** | Ein Adapter (z. B. USB-Empfänger) zeichnet in einen Lauf auf. Beginn, Lebenszeichen, letzter gespeicherter Eingang und Ende mit Grund. Pro Adapter ist gleichzeitig nur eine lebende Sitzung erlaubt (HTTP 409). Sitzungen ohne Lebenszeichen enden nach 15 s, beim Dienstneustart offene Sitzungen enden mit dem letzten Lebensnachweis. |
+| **Erfassungslücke** | Zeit innerhalb des Laufs, die keine Sitzung abdeckt. Sie wird aus den Sitzungen abgeleitet. Eine offene Sitzung gilt bis 10 s nach ihrem letzten Lebenszeichen als abgedeckt. Ohne Sitzungsdaten ist die Abdeckung „unbekannt“. |
+| **Empfangsvorgang** | Ein gespeichertes Ereignis mit serverseitiger ID (Reihenfolge), optionaler stabiler `captureId`, Sitzung, Empfangszeit (`receivedAt`, vom Browser beim Lesen der Zeile), Speicherzeit (`storedAt`), Quellzeit (`sourceTime`) und deren Qualität. |
+| **Quellenidentität** | `nodeId` + `bootId` + `messageId`, gültig **innerhalb eines Laufs**. Gleiche Identität und gleicher Inhalt: `duplicate` (verjüngt die Quelle nicht). Gleiche Identität, anderer Inhalt: `conflict` (bleibt sichtbar, Hinweis `identity-conflict`). Fehlt ein Teil, ist die Duplikaterkennung nicht verfügbar (`dedupeAvailable: false`). |
+| **Stationskennung** | Rohkennung bleibt im Ereignis. Die fachliche Kennung entfernt nur führende/abschließende Leerzeichen. Mehrere Schreibweisen derselben fachlichen Kennung erzeugen den Hinweis `identity-conflict` (`<id>:spelling`), bevor jemand sie zusammenführt. |
+| **Messkanal** | `Modul/Kanal` (Schema 1: `-/name`). Pro Kanal getrennt: letzter empfangener Wert (`lastReceived`) und letzter verlässlich datierter Wert (`lastDated`). Ein verspäteter älterer Wert verdrängt keinen jüngeren datierten Wert. Teilmeldungen aktualisieren nur ihre Kanäle. Heartbeats und leere Telemetrie erzeugen keine Messung. |
+| **Frische** | `fresh` / `stale` nach der Altersgrenze des Kanals (sonst Laufvorgabe; 15 s ist als **Arbeitsannahme** gekennzeichnet), `time-unknown` ohne verwertbare Quellzeit, `missing` ohne Wert. |
+| **Hinweis** | Deterministische Regel (`rules-1`) mit Gegenstand, Auslöser, Grenzwert, Belegen (Ereignis-IDs), offener Information und Prüfschritt. Pro Lauf, Regel und Gegenstand gebündelt. Verlauf: geöffnet → neuer Beleg → durch neue Daten behoben → erneut aufgetreten. Bestätigungen durch Personen werden getrennt protokolliert und schließen keinen Hinweis. |
+| **Ergebnis** | Je erwarteter Station Kriterien mit `met` / `not_met` / `unknown`, Begründung und Beleg. Station: `not_met`, wenn ein Kriterium nicht erfüllt ist, sonst `unknown`, wenn eines unbekannt ist, sonst `met`. Gesamt: Zähler und Nenner gegen den Sollbestand, unerwartete Quellen getrennt. |
+
+### Zeitregeln
+
+- `generatedAt` braucht eine Zeitzone. Kompakte ISO-Formen (`20260101T120000+00:00`) werden serverseitig in `sourceTime` (Epoch-Sekunden) normalisiert; die Oberfläche verwendet nur `sourceTime`.
+- Quellzeit bis 1 s nach Empfang: `reported`. 1–5 s: `ahead` (angenommen, Alter auf 0 s begrenzt, Hinweis `source-time-doubtful`). Mehr als 5 s in der Zukunft: `implausible-future`. Vor 2020: `implausible-past` (typisch Uptime statt UTC). Beide gelten als unbekannte Zeit.
+- Empfangsreihenfolge ist die persistierte ID. Eine springende Hostuhr ändert sie nicht.
+- Jede Auswertung hat einen ausdrücklichen Betrachtungszeitpunkt `at`. Position und Konfiguration gelten so, wie sie zu diesem Zeitpunkt **erfasst** waren. Ein späteres Positionsupdate verändert keinen früheren Rückblick.
+
+### Erfolgsregeln je Kanal
+
+| Lage im Zeitfenster `[at − maxAge, at]` | Ergebnis |
+|---|---|
+| Datierter, frischer Wert mit Status `ok` und passender Einheit | `met` |
+| Frischer Wert, aber Einheit weicht ab oder fehlt ohne Beschreibung | `unknown` |
+| Aktuelle Messung ohne verwertbare Quellzeit | `unknown` |
+| Station meldet Status `error`/`disconnected`/`unknown` | `not_met` |
+| Station im Fenster gehört, Kanal fehlt oder ist alt | `not_met` |
+| Station im Fenster nicht gehört und Erfassung im Fenster nicht belegt (Lücke oder Abdeckung unbekannt) | `unknown` (keine sichere Entwarnung) |
+| Station im Fenster nicht gehört, Erfassung belegt | `not_met` |
+
+Ortsanforderung: keine/alte Position oder zu ungenau → `not_met`; Genauigkeit unbekannt bei geforderter Genauigkeit → `unknown`.
+
+## Datenvertrag (Ereignis)
+
+`schemaVersion: 1` wird unverändert angenommen. `schemaVersion: 2` ergänzt:
+
+- `kind: "capabilities"` mit `profileVersion`, optional `firmware`, `modules[]` → `{module, type, channels[] → {channel, valueType, unit|null, meaning}}`. Ein Dateiimport derselben Beschreibung setzt `origin: "import"` und ergibt denselben fachlichen Zustand.
+- Messwerte `{module, channel, valueType: numeric|raw|boolean, value, unit, status: ok|error|disconnected|unknown}`. `numeric` braucht eine Einheit, `raw` erfindet keine, `boolean` hat keine. Bei Status ≠ `ok` ist `value` leer. Ein gültiger Nullwert bleibt ein Wert.
+- `position {lat, lon, accuracyM}` als gemeldete Positionsbeobachtung.
+
+Erfassungshülle (beide Versionen, wird nicht Teil des Quellereignisses): `captureId`, `sessionId`, `runId`, `hostReceivedAt`. Gleiche `captureId` mit gleichem Inhalt liefert den bisherigen Empfangsvorgang (`replayed: true`, HTTP 200). Mit anderem Inhalt kommt HTTP 409.
+
+### Dokumentierte CC1101-Ausgabe
+
+Die Oberfläche erkennt die Empfängerzeile aus [hardware/cc1101-433mhz bei c8d4a03](https://github.com/janburhoffAI/edth-hackathon-berlin/tree/c8d4a03418dca89f3bf3198c96e48a28a0bf0940/hardware/cc1101_433mhz) direkt:
+
+```text
+Got from node 1  #64  value=67  RSSI=-67.50 dBm  LQI=14   received=50 lost=0 crcErr=0
+```
+
+| Ausgabe | Gespeichert als |
+|---|---|
+| `node 1` | `nodeId: "cc1101:1"`. Die 8-Bit-Kennung gilt nur in diesem Funkprotokoll, deshalb mit Namensraum |
+| `#64` | `messageId: "64"` (Zähler auf dem Draht). Eine `bootId` gibt es nicht, daher ist die Duplikaterkennung nicht verfügbar |
+| `value=67` | Kanal `sender/uptime` in `s` (laut Sketch Sekunden seit Start, 16 Bit) |
+| `RSSI`, `LQI` | Kanäle `rx-link/rssi` (`dBm`) und `rx-link/lqi` (Rohwert) |
+| `received/lost/crcErr` | `receiverStats` (Zähler des Empfängers, keine Quellenmessung) |
+| Zeit | `generatedAt: null`. Uptime ist keine UTC-Zeit, das Datenalter bleibt unbekannt |
+| `Packet damaged (CRC error)`, `… failed, code N` | Rohzeile mit erklärendem Parserhinweis |
+
+Jede USB-Zeile wird zuerst an Zeilengrenzen geteilt. Die Längengrenze (32.768 Zeichen) gilt pro Zeile. Eine zu lange Zeile wird mit Anfang und Länge als Rohzeile gespeichert, ein am Ende abgebrochener Datensatz als „unvollständig“. Speicherfehler (HTTP 5xx, Zeitüberschreitung) werden mit derselben `captureId` wiederholt. Nur eine inhaltlich abgelehnte Struktur (HTTP 400) wird zusätzlich als Rohzeile `<captureId>:raw` gesichert. Nicht speicherbare Ereignisse bleiben mit Identität in der Oberfläche und lassen sich erneut senden.
 
 ## Datenfluss
 
 ```text
-Empfangs-ESP32 → USB-Serial → Browser → lokale HTTP-API → SQLite
-                                             ↓
-                                   Stations- und Sensoransicht
-                                   Empfangshistorie und Export
-                                   gemeldete Verbindungen
+Empfangs-ESP32 → USB-Serial → Browser (capture.js: Zeilen, Parser, Erfassungs-ID, Wiederholung)
+                                   ↓  POST /api/events (Sitzung, captureId)
+                              lokale HTTP-API → SQLite (Ereignishistorie = Quelle der Wahrheit)
+                                   ↓
+                     domain.evaluate(Lauf, Fassung, Ereignisse, Sitzungen, Positionen, at)
+                                   ↓
+     Stationen · Kanäle · Hinweise · Ergebnis · Karte · Journal · Export · Übergabe
 ```
 
-Der lokale Dienst bindet an `127.0.0.1`. Die API ist damit für Prozesse auf diesem Laptop erreichbar. Ein ESP32 kann diese Adresse über WLAN nicht erreichen. Für einen späteren WLAN-Anschluss sind Netzwerkbindung, Zugriffsschutz und die konkrete ESP32-HTTP-Ausgabe noch zu implementieren.
+Winddrift (`src/wind.py`) läuft getrennt. Ergebnisse werden als eigene Drift-Artefakte gespeichert und verändern keinen gemessenen Zustand.
+
+Der Dienst bindet an `127.0.0.1` und prüft Host/Origin (nur gleicher lokaler Ursprung). Ein ESP32 kann ihn über WLAN nicht erreichen. Ein WLAN-Anschluss braucht Netzwerkbindung, Authentifizierung und Schutz der Daten. Das ist nicht umgesetzt.
 
 ## API
 
+POST verwendet `Content-Type: application/json`. Grenzen: 64 KiB, Läufe/Konfiguration 4 MiB, Import 512 MiB. Statuscodes: 400 Schema/Eingabe, 403 fremder Ursprung, 404 unbekannt, 409 Konflikt (Version, `captureId`, Adapter belegt, schreibgeschützter Lauf), 413 zu groß, 415 falscher Inhaltstyp, 502 Vorhersage nicht erreichbar, 503 Datenbank nicht verfügbar (Ereignis **nicht** bestätigt).
+
 | Methode und Pfad | Verhalten |
 |---|---|
-| `GET /api/state` | Letzte 2.000 Empfangsereignisse und aktuelle Aufgaben/Entscheidungen |
-| `POST /api/events` | Ein Ereignis nach dem dokumentierten Übergabeformat speichern |
-| `GET /api/export` | Gesamtes Empfangsprotokoll und Arbeitsstand als JSON |
-| `POST /api/work` | Aufgabe oder Entscheidung anlegen oder mit Versionsprüfung aktualisieren |
-| `GET /api/wind` | Modellierte Driftspur aus Höhenwind (`lat`, `lon`, `mode`, `float_level`, `hours`, optional `profile`) |
-| `POST /api/flight-plan` | Release-Zeitpunkte zu einem Zielpunkt (`targetLat`, `targetLon`, optional `hours`, `mode`, `floatLevel`, `windError`, `directionErrorDeg`, `profile`) |
+| `GET /api/state` | Unverändert: letzte 2.000 Ereignisse (alle Läufe) und Aufgaben |
+| `GET /api/export` | Unverändert: Schema-1-Gesamtexport |
+| `POST /api/events` | Ereignis speichern. Optional `runId`, `sessionId`, `captureId`, `hostReceivedAt`. 201 neu, 200 Wiederholung |
+| `GET /api/events/<id>` | Ein Ereignis direkt, unabhängig vom Journalfenster |
+| `GET /api/runs` · `POST /api/runs` | Läufe auflisten / anlegen (`name`, `purpose`, `mode` live/test, `config`, `author`); neuer Lauf wird aktiv |
+| `GET /api/runs/<id>` | Lauf und alle Konfigurationsfassungen |
+| `POST /api/runs/<id>/config` | Neue Fassung (`config`, `reason`, `author`, `baseVersion`); 409 bei veralteter Basis |
+| `POST /api/runs/<id>/end` · `/activate` | Lauf beenden (schließt Sitzungen) / aktiv setzen |
+| `GET /api/runs/<id>/summary?at=` | Gesamtzustand zum Zeitpunkt `at` (Epoch oder ISO, Standard jetzt). Nur bei „jetzt“ wird der Hinweisverlauf fortgeschrieben |
+| `GET /api/runs/<id>/journal?before=&limit=&q=&station=&kind=` | Rohereignisse neueste zuerst, stabiler Cursor `before` |
+| `GET /api/runs/<id>/positions` · `POST /api/positions` | Positionsbeobachtungen (`station`, `lat`/`lon` oder `area`, `source` manual/survey/reported/external-estimate, `accuracyM`, `observedAt`, `note`) |
+| `GET /api/runs/<id>/hints` · `POST /api/hints/<id>/ack` | Hinweisverlauf / Bestätigung (`by`, `note`) |
+| `POST /api/sessions` · `/api/sessions/<id>/alive` · `/end` | Erfassungssitzung beginnen (`adapter`, `baud`, `runId`), Lebenszeichen, Ende (`reason`) |
+| `GET /api/runs/<id>/export[?work=1]` | Gestreamter Export aus einem Datenbank-Lesestand (`snapshot.maxEventId`). Aufgaben/Teamnotizen nur mit `work=1` |
+| `POST /api/import` | Export (Schema 2 oder alter Schema-1-Export) vollständig prüfen, dann als schreibgeschützten Lauf `archive` anlegen. Bei jedem Fehler wird nichts importiert |
+| `GET /api/runs/<id>/handover[?format=markdown]` | Übergabebericht |
+| `GET /api/work[?run=]` · `POST /api/work` · `GET /api/work/<id>/history` | Aufgaben/Entscheidungen mit Versionsprüfung; optional `runId`, `station`, `evidence`, `nextStep`, `recheck`, `reason`; Historie aller früheren Fassungen |
+| `GET /api/wind` · `POST /api/flight-plan` | Unverändert (siehe unten) |
+| `POST /api/drift-runs` · `GET /api/drift-runs` | Driftspur und optional Release-Kandidaten berechnen und als Artefakt speichern; bei fehlendem Netz Rückfall auf `data/wind-forecast-sample.json` mit `fallback`-Angabe |
+| `GET /api/profiles` | Aufgezeichnete Windprofile in `data/` |
+| `GET /api/map` · `GET /map/<bild>` | Offline-Kartenhintergrund laut `data/map/map.json` oder ausdrücklicher Fehlerzustand |
 
-POST-Anfragen verwenden `Content-Type: application/json` und maximal 64 KiB. Schemafehler liefern HTTP 400, konkurrierende Bearbeitung HTTP 409, eine nicht erreichbare Vorhersage HTTP 502. Browseranfragen müssen vom selben lokalen Ursprung stammen. Der Prototyp ist für die lokale Verwendung ausgelegt.
+### Offline-Kartenhintergrund
+
+Ohne `data/map/map.json` zeigt die Karte ein Koordinatengitter und den Hinweis „Kartenhintergrund fehlt“. Für einen vereinbarten zivilen Ausschnitt ein georeferenziertes Bild ablegen:
+
+```json
+{"image": "ausschnitt.png", "bounds": {"south": 52.50, "west": 13.36, "north": 52.53, "east": 13.42},
+ "source": "z. B. OpenStreetMap-Export für diesen Ausschnitt", "license": "ODbL 1.0, © OpenStreetMap-Mitwirkende",
+ "attribution": "© OpenStreetMap-Mitwirkende", "retrievedAt": "2026-11-28"}
+```
+
+Quelle und Lizenz sind Pflichtfelder und erscheinen auf der Karte. Massenabruf von Kacheln öffentlicher Server verstößt gegen deren Nutzungsregeln. Den Ausschnitt einmalig exportieren. Ein Hintergrund liegt im Repository noch nicht vor: Der Ausschnitt muss erst vereinbart werden.
 
 ## Winddrift (Modellausgabe)
 
-`GET /api/wind` und `POST /api/flight-plan` nutzen [`src/wind.py`](../src/wind.py). Ohne `profile`-Parameter wird eine Live-Höhenwindvorhersage von Open-Meteo geladen. Mit `profile=<datei>.json` wird ein aufgezeichnetes Profil aus `data/` verwendet, damit die Endpunkte auch ohne Internet funktionieren.
-
-Die Antwort enthält immer `provenance` (Anbieter, Modell, Abrufzeit) und bei der Planung den Hinweis, dass die Empfindlichkeitsbreite aus einer **angenommenen** Windunsicherheit stammt. Das Ergebnis ist eine modellierte Position, keine Messung und keine Zusage. Die einzige Netzabfrage des Dienstes ist diese Vorhersage; die Karte und der übrige Betrieb bleiben offline.
-
-Ein Arbeitseintrag enthält `kind` (`task` oder `decision`), `title`, `owner`, `status` (`open`, `active`, `done`) und `notes`. Bei Änderungen werden die vom Server gelieferten Felder `id` und `version` mitgesendet. Ein Versionskonflikt erfordert erneutes Laden und Abgleichen.
-
-## Bedeutung der Anzeige
-
-- `LAST HEARD` entspricht dem letzten erfassten Ereignis einer bekannten Quelle. Ausbleibender Empfang sagt allein nichts über ihre Stromversorgung aus.
-- Die Frischegrenze wird im Dashboard eingestellt. `FRESH` und `STALE` beziehen sich auf eine angegebene Entstehungszeit mit bekannter UTC-Zeitbasis. Fehlt sie, bleibt das Quelldatenalter unbekannt.
-- Die Kombination aus Quelle, Neustartkennung und ursprünglicher Nachrichtenkennung ermöglicht Duplikaterkennung. Ohne vollständige Kennung bleibt sie eingeschränkt. Alle Empfangsereignisse bleiben im Protokoll.
-- Eine ältere, erstmals empfangene Meldung mit bekannter Entstehungszeit überschreibt keinen jüngeren Datensatz mit bekannter Entstehungszeit.
-- Die Topologie zeigt gemeldete Pfadabschnitte und ihre Ereignisnummern. Das Diagramm verwendet eine grafische Anordnung. Geografische Positionen sind noch nicht implementiert.
-- Exportdateien können im Browser als `REPLAY` geöffnet werden. Der Zeitregler verwendet die ursprünglichen Empfangszeiten. Replay-Daten werden im Browser gehalten. Die Aufgabenansicht bleibt der aktuelle lokale Arbeitsstand.
-
-## Nächste Softwarearbeit nach der Hardware-Übergabe
-
-- [ ] Tatsächliche Ausgabe an das Übergabeformat anbinden und mit echtem Mitschnitt prüfen.
-- [ ] Quelle, Neustartkennung und Nachrichtenkennung gemeinsam bestätigen.
-- [ ] Eine echte Sensoransicht anhand vorhandener Geräte verifizieren.
-- [ ] Empfangspause, verspätete Daten und USB-Trennung am tatsächlichen Aufbau prüfen.
-- [ ] Falls WLAN gebraucht wird, einen authentifizierten Anschluss mit definiertem Netzwerkzugriff ergänzen.
-- [ ] Positions- und Umweltinformationen mit Herkunft und Unsicherheit spezifizieren, sobald ihr Informationsnutzen geklärt ist.
-- [ ] Bei größerem Ereignisvolumen serverseitige Stationszustände und paginierte Historie ergänzen. Die aktuelle Ansicht ist auf 2.000 Ereignisse begrenzt, der Export lädt alle Ereignisse in den Speicher.
+`GET /api/wind`, `POST /api/flight-plan` und `POST /api/drift-runs` nutzen [`src/wind.py`](../src/wind.py). Ohne `profile` wird eine Live-Höhenwindvorhersage von Open-Meteo geladen; mit `profile=<datei>.json` ein aufgezeichnetes Profil aus `data/`. Antworten tragen immer `provenance` (Anbieter, Modell, Abrufzeit) und das Kennzeichen `MODELLED — NOT A MEASUREMENT`. Die Empfindlichkeitsbreite stammt aus einer **angenommenen** Windunsicherheit. Liegt der Startpunkt mehr als 50 km vom Profilort entfernt, enthält die Antwort eine Warnung. CLI, API und Oberfläche liefern für dasselbe Profil dieselbe Spur (Test `test_same_track_in_cli_api_and_drift_artifact`). Der Vergleich mit einer real verfolgten Flugbahn steht aus. Bis dahin ist die Genauigkeit ungeprüft.
 
 ## Prüfung
 
 ```bash
-python3 -m unittest discover -s src -p 'test_*.py' -v
+python -m unittest discover -s src -p "test_*.py" -v   # Backend, Abnahmefälle Phasen 1–7
+node --test src/test_capture.cjs                         # USB-Zeilen, Parser, Zustellung
+python src/loadtest.py --stations 100 --rate 50 --duration 60 --report docs/nachweise/lasttest.md
 ```
 
-Die Regressionstests nutzen eine temporäre Datenbank und künstliche Eingaben. Sie prüfen Duplikate bei gleichzeitiger Annahme, Neustarts, ungültige Eingaben, Persistenz, Export und Versionskonflikte. `src/test_wind.py` prüft zusätzlich das Driftmodell offline gegen das aufgezeichnete Profil und einen synthetischen Windsäulen-Fall. Der reale Funk-/USB-Anschluss braucht einen eigenen Anschlussversuch.
-
-### Verifikation dieses Arbeitsstands
-
-Fünf automatisierte Python-Regressionstests bestanden. Zusätzlich wurden fünf JavaScript-Prüfungen mit nachgebildeten DOM-/Canvas-Schnittstellen ausgeführt. Sie prüfen verspätete Daten, Heartbeats bei veralteten Quelldaten, unbekannte Entstehungszeit, die Replay-Zeitbasis und HTML-Escaping. JavaScript-Syntax und die HTTP-Auslieferung von HTML, CSS, JavaScript und Zustands-API wurden geprüft.
-
-Die visuelle Browserprüfung war wegen fehlendem Browserzugriff blockiert. Ein echter ESP32-/USB-Anschluss wurde in dieser Sitzung noch nicht verifiziert.
+Alle Tests verwenden temporäre Datenbanken und künstliche Eingaben. Sie belegen Softwareverhalten, keine Hardware. Der Nachweisstand je Phase steht in [nachweisstand.md](nachweisstand.md).
