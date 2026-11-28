@@ -44,7 +44,8 @@ export const ROLE_ORDER = ['GS', 'RELAY', 'BALLOON', 'UAV'];
 export const UI = {
   staleMs: 6000,          // no TELEMETRY for this long -> LOST
   staleStealthMs: 16000,  // static nodes report every 5 s in stealth
-  lowBatt: 20,            // [%]
+  lowBatt: 20,            // [%] caution
+  critBatt: 10,           // [%] fault
   highLoss: 15,           // [%]
   lossWindow: 60,         // packets
 };

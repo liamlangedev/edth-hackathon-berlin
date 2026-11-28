@@ -14,6 +14,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const st = {
   units: new Map(),
   sel: null,
+  expanded: null,          // unit row showing full telemetry (one at a time)
   layers: { cov: true, links: true, terrain: true },
   cond: { starlinkOff: true, gpsJam: false, stealth: false },
   deploy: null,            // { unitId, hover, pt, cov }
@@ -31,7 +32,7 @@ const map = createMap($('map'), { onView: () => { if (started) renderCursor(); }
 function onMsg(m) {
   if (m.typ === 'TELEMETRY') {
     let u = st.units.get(m.src);
-    if (!u) { u = { id: m.src, rx: 0, seqs: [], status: 'OK', reason: '' }; st.units.set(m.src, u); }
+    if (!u) { u = { id: m.src, rx: 0, seqs: [], status: 'OK', reason: '', recoveredAt: 0 }; st.units.set(m.src, u); }
     const p = toLocal(m.lat, m.lon);
     Object.assign(u, {
       role: ROLES[m.role] ? m.role : 'RELAY', x: p.x, y: p.y, alt: m.alt, spd: m.spd, hdg: m.hdg, imu: m.imu,
@@ -93,9 +94,10 @@ function derive() {
       if (u.loss > UI.highLoss && u.seqs.length >= 20) reasons.push('HIGH LOSS');
     }
     const status = !u.up ? 'LOST' : reasons.length ? 'DEGRADED' : 'OK';
+    if (status === 'OK' && u.status !== 'OK' && now - st.t0 > 8000) u.recoveredAt = now;
     const reason = !u.up ? 'LOST' : reasons.length > 1 ? `${reasons[0]} +${reasons.length - 1}` : reasons[0] || '';
     if (now - st.t0 > 8000 && (status !== u.status || reason !== u.reason)) {
-      log('NET', `${u.id} ${status === 'OK' ? 'RESTORED' : reason}`, status === 'LOST' ? 'bad' : status === 'DEGRADED' ? 'warn' : 'ok');
+      log('NET', `${u.id} ${status === 'OK' ? 'RESTORED' : reason}`, status === 'LOST' ? 'bad' : status === 'DEGRADED' ? 'warn' : 'recover');
     }
     u.status = status; u.reason = reason;
   }
@@ -111,7 +113,7 @@ function derive() {
     const d = Math.hypot(u.x - o.x, u.y - o.y);
     if (o.acked && d < (u.role === 'UAV' ? 450 : 60)) {
       st.orders.delete(o.unitId);
-      log('NET', `${u.id} ON STATION ${gridRef(o.x, o.y)}`, 'ok');
+      log('NET', `${u.id} ON STATION ${gridRef(o.x, o.y)}`);
     }
   }
   derived = { list, links: meshLinks(list), cov: coverage(list), paths };
@@ -138,14 +140,20 @@ function drawMap() {
 const z2 = (n) => String(n).padStart(2, '0');
 const hms = (d) => `${z2(d.getUTCHours())}:${z2(d.getUTCMinutes())}:${z2(d.getUTCSeconds())}Z`;
 
+// A value that just went from bad back to good shows green for a few seconds, then fades to white.
+const RECOVER_MS = 6000;
+const recovering = (t, now) => (t && now - t < RECOVER_MS ? ` class="recover" style="animation-delay:-${((now - t) / 1000).toFixed(1)}s"` : '');
+
 function renderTop() {
   const l = derived.list, up = l.filter((u) => u.up).length;
-  const worst = l.some((u) => u.status === 'LOST') ? 'bad' : l.some((u) => u.status === 'DEGRADED') ? 'warn' : 'ok';
-  $('net').innerHTML =
-    `<span>NET <b class="${worst}">${up}/${l.length} UP</b></span>` +
-    `<span>LINK <b>${st.cond.starlinkOff ? 'MESH PRI' : 'SATCOM PRI / MESH STBY'}</b></span>` +
-    `<span>PNT <b class="${st.cond.gpsJam ? 'warn' : ''}">${st.cond.gpsJam ? 'MESH TRILAT' : 'GPS'}</b></span>` +
-    `<span>EMCON <b>${st.cond.stealth ? 'ZERO-BEACON' : 'NORMAL'}</b></span>`;
+  const lost = l.length - up, caution = l.filter((u) => u.status === 'DEGRADED').length;
+  const c = st.cond;
+  let h = `<span>NODES <b class="${lost ? 'bad' : ''}">${up}/${l.length} ONLINE</b></span>`;
+  if (caution) h += `<span><b class="warn">${caution} CAUTION</b></span>`;
+  h += `<span>DATA LINK <b>${c.starlinkOff ? 'MESH' : 'STARLINK, MESH ON STANDBY'}</b></span>`;
+  if (c.gpsJam) h += `<span>POSITIONS <b class="warn">ESTIMATED FROM MESH</b></span>`;
+  if (c.stealth) h += `<span>BEACONS <b>OFF, REPORTS EVERY 5 S</b></span>`;
+  $('net').innerHTML = h;
   const d = new Date();
   $('utc').textContent = `${d.getUTCFullYear()}-${z2(d.getUTCMonth() + 1)}-${z2(d.getUTCDate())} ${hms(d)}`;
 }
@@ -153,18 +161,26 @@ function renderTop() {
 function renderUnits() {
   const now = Date.now(), l = derived.list;
   const n = (s) => l.filter((u) => u.status === s).length;
-  $('unitsHead').innerHTML = `<span>UNITS <b>${l.length}</b></span><span class="grow"></span><span>OK <b class="ok">${n('OK')}</b></span><span>DEG <b class="warn">${n('DEGRADED')}</b></span><span>LOST <b class="bad">${n('LOST')}</b></span>`;
+  const deg = n('DEGRADED'), lost = n('LOST');
+  $('unitsHead').innerHTML = `<span>UNITS <b>${l.length}</b></span><span class="grow"></span>${deg ? `<span class="warn">${deg} CAUTION</span>` : ''}${lost ? `<span class="bad">${lost} LOST</span>` : ''}`;
+  const f = (k, v) => `<span><i>${k}</i>${v}</span>`;
   $('units').innerHTML = l.map((u) => {
     const age = (now - u.lastSeen) / 1000;
     const local = u.via.length < 2 && u.role === 'GS';
-    const cls = u.status === 'LOST' ? 'bad' : u.status === 'DEGRADED' ? 'warn' : 'ok';
-    const batt = u.batt == null ? 'EXT' : `<b class="${u.batt < UI.lowBatt ? 'warn' : ''}" style="font-weight:400">${u.batt}%</b>`;
-    const f = (k, v) => `<span><i>${k}</i>${v}</span>`;
-    return `<li class="${u.status}${u.id === st.sel ? ' sel' : ''}" data-id="${esc(u.id)}">
-      <div class="l1"><span class="cs">${esc(u.id)}</span><span class="ty">${ROLES[u.role].label}</span><span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span><span class="st ${cls}">${u.status === 'OK' ? 'OK' : u.reason}</span></div>
-      <div class="kv">${f('BATT', batt)}${f('RSSI', local ? 'LOCAL' : u.rssi)}${f('LQI', local ? '--' : u.lqi)}${f('SEEN', `<b class="${u.up ? '' : 'bad'}" style="font-weight:400">${age < 100 ? age.toFixed(1) : Math.round(age)}s</b>`)}</div>
-      <div class="kv">${f('RX', u.rx)}${f('LOSS', `<b class="${u.loss > UI.highLoss ? 'warn' : ''}" style="font-weight:400">${u.loss.toFixed(1)}%</b>`)}${f('RTT', local ? '--' : `${u.rtt}ms`)}${f('HOPS', Math.max(0, u.via.length - 1))}</div>
-      <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt}m`)}${f('IMU', esc(u.imu))}</div>
+    const cls = u.status === 'LOST' ? 'bad' : 'warn';
+    const battCls = u.batt != null && u.batt < UI.lowBatt ? (u.batt < UI.critBatt ? 'bad' : 'warn') : '';
+    const batt = u.batt == null ? 'EXT' : `<b class="${battCls}">${u.batt}%</b>`;
+    const tag = u.status !== 'OK' ? `<span class="st ${cls}">${u.reason}</span>`
+      : now - u.recoveredAt < RECOVER_MS ? `<span class="st"><b${recovering(u.recoveredAt, now)}>RESTORED</b></span>` : '<span class="st"></span>';
+    const open = u.id === st.expanded;
+    const more = !open ? '' : `<div class="kv">${f('RSSI', local ? 'LOCAL' : `${u.rssi} dBm`)}${f('LQI', local ? '--' : u.lqi)}${f('LOSS', `<b class="${u.loss > UI.highLoss ? 'warn' : ''}">${u.loss.toFixed(1)}%</b>`)}</div>
+      <div class="kv">${f('RX', u.rx)}${f('HOPS', Math.max(0, u.via.length - 1))}${f('SEEN', `<b class="${u.up ? '' : 'bad'}">${age < 100 ? age.toFixed(1) : Math.round(age)}s</b>`)}</div>
+      <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt}m`)}</div>
+      <div class="kv">${f('IMU', esc(u.imu))}${f('FIX', u.fix === 'MESH' ? `<b class="warn">MESH ±${u.epe}m</b>` : 'GPS')}${f('VIA', u.via.length > 1 ? esc(u.via[u.via.length - 2]) : '--')}</div>`;
+    return `<li class="${u.status}${u.id === st.sel ? ' sel' : ''}${open ? ' open' : ''}" data-id="${esc(u.id)}">
+      <div class="l1"><span class="cs">${esc(u.id)}</span><span class="ty">${ROLES[u.role].label}</span>${tag}</div>
+      <div class="l2">${f('BATT', batt)}${f('LAT', local ? '--' : `${u.rtt}ms`)}<span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>
+      ${more}
     </li>`;
   }).join('');
 }
@@ -172,19 +188,21 @@ function renderUnits() {
 function renderCov() {
   const c = derived.cov;
   const rdn = Math.round((c.redundant / c.total) * 100);
-  $('covstat').innerHTML = `<span><i>COV</i><b class="${c.pct >= 80 ? 'ok' : 'warn'}" style="font-weight:400">${c.pct}%</b></span><span><i>RDN</i>${rdn}%</span><span><i>GAPS</i><b class="bad" style="font-weight:400">${c.gaps}</b> / ${c.total} CELLS</span>`;
+  $('covstat').innerHTML = `<span><i>COV</i>${c.pct}%</span><span><i>RDN</i>${rdn}%</span><span><i>GAPS</i><b class="bad" style="font-weight:400">${c.gaps}</b> / ${c.total} CELLS</span>`;
 }
 
 function renderLog() {
+  const now = Date.now();
   $('logList').innerHTML = st.log.slice(0, 40).map((e) => {
     let text = esc(e.text), state = '';
     if (e.cmd) {
       const c = e.cmd;
-      const cls = c.state === 'ACK' ? 'ok' : c.state === 'NO ACK' ? 'bad' : c.state === 'SENT' ? '' : 'dim';
+      const cls = c.state === 'NO ACK' ? 'bad' : c.state === 'QUEUED' ? 'dim' : '';
       const label = c.state === 'ACK' ? `ACK ✓✓ ${c.rtt}ms` : c.state === 'SENT' ? 'SENT ✓' : c.state;
       state = `<span class="state ${cls}">${label}</span>`;
     }
-    return `<li class="${e.cmd ? 'cmd' : ''}"><span class="t">${hms(e.t)}</span><span class="k">${e.kind}</span><span class="${e.cls}">${text}${state}</span></li>`;
+    const rec = e.cls === 'recover' ? recovering(e.t.getTime(), now) : e.cls ? ` class="${e.cls}"` : '';
+    return `<li class="${e.cmd ? 'cmd' : ''}"><span class="t">${hms(e.t)}</span><span class="k">${e.kind}</span><span${rec}>${text}${state}</span></li>`;
   }).join('');
 }
 
@@ -224,13 +242,13 @@ function renderDeploy() {
     dist = `${(m / 1000).toFixed(1)} km  BRG ${String(Math.round(brg)).padStart(3, '0')}`;
     if (d.cov) {
       const dc = cur.gaps - d.cov.gaps;
-      cov = `${cur.pct}% → <b class="${dc > 0 ? 'ok' : dc < 0 ? 'bad' : ''}">${d.cov.pct}%</b>  GAPS ${cur.gaps} → ${d.cov.gaps} (${dc > 0 ? '−' : '+'}${Math.abs(dc)})`;
+      cov = `${cur.pct}% → <b class="${dc < 0 ? 'bad' : ''}">${d.cov.pct}%</b>  GAPS ${cur.gaps} → ${d.cov.gaps} (${dc > 0 ? '−' : '+'}${Math.abs(dc)})`;
     } else cov = '<span class="dim">NO CHANGE (END NODE)</span>';
     const r = d.route;
     if (!r) link = '<b class="bad">NO LINK AT POSITION</b>';
     else {
       const weak = r.lastRssi - R.sens < R.goodMargin;
-      link = `VIA ${esc(r.path[r.path.length - 2])}  ${Math.round(r.lastRssi)} dBm  <b class="${weak ? 'warn' : 'ok'}">${weak ? 'WEAK' : 'OK'}</b>  ${r.path.length - 1} HOP`;
+      link = `VIA ${esc(r.path[r.path.length - 2])}  ${Math.round(r.lastRssi)} dBm  <b class="${weak ? 'warn' : ''}">${weak ? 'WEAK' : 'OK'}</b>  ${r.path.length - 1} HOP`;
     }
   }
   const html = `<h2>DEPLOY</h2>
@@ -285,7 +303,7 @@ mapEl.addEventListener('click', (e) => {
   if (st.deploy) {
     if (!st.deploy.unitId && hit && ROLES[hit.role].deployable) st.deploy.unitId = hit.id;
     else if (inSector(w.x, w.y)) { st.deploy.pt = w; st.deploy.hover = null; }
-  } else st.sel = hit ? hit.id : null;
+  } else { st.sel = hit ? hit.id : null; st.expanded = st.sel; }
   refresh();
   document.querySelector('#units li.sel')?.scrollIntoView({ block: 'nearest' });
 });
@@ -301,8 +319,10 @@ $('units').addEventListener('pointerdown', (e) => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
   const id = li.dataset.id, u = st.units.get(id), now = performance.now();
   if (st.deploy && ROLES[u.role].deployable) st.deploy.unitId = id;
+  const dbl = lastRow.id === id && now - lastRow.t < 400;
   st.sel = id;
-  if (lastRow.id === id && now - lastRow.t < 400) map.centerOn(u.x, u.y);   // double-click: centre map on unit
+  st.expanded = dbl || st.expanded !== id ? id : null;   // click expands, click again collapses
+  if (dbl) map.centerOn(u.x, u.y);                       // double-click: centre map on unit
   lastRow = { id, t: now };
   refresh();
 });
@@ -326,7 +346,7 @@ const COND_LOG = { starlinkOff: ['STARLINK OFF — MESH PRIMARY', 'STARLINK AVAI
 function setCond(k, v, quiet) {
   st.cond[k] = v; source.setCondition(k, v);
   document.querySelector(`[data-cond="${k}"]`).setAttribute('aria-pressed', String(v));
-  if (!quiet) log('SYS', COND_LOG[k][v ? 0 : 1], v ? 'warn' : '');
+  if (!quiet) log('SYS', COND_LOG[k][v ? 0 : 1], v && k !== 'stealth' ? 'warn' : '');
   schedule();
 }
 for (const b of document.querySelectorAll('[data-cond]')) {
@@ -342,7 +362,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '+' || e.key === '=') map.zoomBy(1.6);
   else if (e.key === '-' || e.key === '_') map.zoomBy(1 / 1.6);
   else if (PAN[e.key]) { e.preventDefault(); map.panBy(PAN[e.key][0] * 90, PAN[e.key][1] * 90); }
-  else if (e.key === 'Escape') { if (st.deploy) cancelDeploy(); else { st.sel = null; refresh(); } }
+  else if (e.key === 'Escape') { if (st.deploy) cancelDeploy(); else { st.sel = null; st.expanded = null; refresh(); } }
   else if (e.key === 'Enter' && st.deploy) { e.preventDefault(); confirmDeploy(); }
   else if (st.deploy && /^[1-9]$/.test(e.key)) { const u = deployables()[+e.key - 1]; if (u) { st.deploy.unitId = u.id; refresh(); } }
 });
@@ -355,18 +375,18 @@ if (!source.sim) {
   $('simmark').hidden = true;
   const t = $('srcTag'), b = document.createElement('button');
   b.type = 'button'; b.className = 'tag'; b.id = 'srcTag'; b.textContent = 'CONNECT';
-  b.addEventListener('click', () => source.connect().then(() => { b.textContent = 'SERIAL'; log('SYS', 'SERIAL LINK UP', 'ok'); }).catch((err) => log('SYS', `SERIAL: ${err.message}`, 'bad')));
+  b.addEventListener('click', () => source.connect().then(() => { b.textContent = 'SERIAL'; log('SYS', 'SERIAL LINK UP'); }).catch((err) => log('SYS', `SERIAL: ${err.message}`, 'bad')));
   t.replaceWith(b);
 }
 source.on(onMsg);
 source.start();
-log('SYS', source.sim ? 'SIMULATION STARTED — NOT LIVE DATA' : 'WAITING FOR SERIAL LINK', source.sim ? 'warn' : '');
+log('SYS', source.sim ? 'SIMULATION STARTED — NOT LIVE DATA' : 'WAITING FOR SERIAL LINK');
 setInterval(refresh, 500);
 refresh();
 
 // Test hooks (URL only, no UI): ?sel=UAV-2 &fail=R-4 &gps=1 &stealth=1 &starlink=1
 //   &hook=deploy:R-3:21000:3000[:confirm]   x/y in sector metres
-if (params.get('sel')) st.sel = params.get('sel');
+if (params.get('sel')) st.sel = st.expanded = params.get('sel');
 if (params.get('gps')) setCond('gpsJam', true);
 if (params.get('stealth')) setCond('stealth', true);
 if (params.get('starlink')) setCond('starlinkOff', false);

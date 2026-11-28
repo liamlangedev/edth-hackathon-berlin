@@ -7,8 +7,8 @@ const C = {
   wood: '#101b16', water: '#1d3d50', road: '#333c40', town: '#3d474b', townText: '#465256',
   cov1: 'rgba(78,118,150,0.20)', cov2: 'rgba(64,176,168,0.25)', cov2Edge: 'rgba(110,220,205,0.28)',
   gapFill: 'rgba(214,72,60,0.10)', gapLine: 'rgba(224,78,64,0.55)',
-  gain: 'rgba(92,190,110,0.30)', lossC: 'rgba(214,72,60,0.30)',
-  ok: '#58b368', warn: '#e0a030', bad: '#dc4c3f',
+  gain: 'rgba(233,237,234,0.22)', lossC: 'rgba(224,68,58,0.32)',
+  link: '#8d9a9c', path: '#e9edea', warn: '#e6b400', bad: '#e0443a',
   frame: '#7cc4ea', frameFill: '#12303f', glyph: '#d4ecf8',
   accent: '#d9d3bd', text: '#c5cfcc', halo: '#090c0d',
 };
@@ -235,7 +235,8 @@ export function createMap(canvas, { onView = () => {} } = {}) {
     }
   }
 
-  const qColor = (m) => (m >= R.goodMargin ? C.ok : C.warn);
+  // Management by exception: a healthy link is neutral, only weak (yellow) and lost (red) carry colour.
+  const qColor = (m, path) => (m >= R.goodMargin ? (path ? C.path : C.link) : C.warn);
 
   function linksLayer(sc) {
     ctx.lineCap = 'butt';
@@ -248,6 +249,13 @@ export function createMap(canvas, { onView = () => {} } = {}) {
       }
       ctx.globalAlpha = 1;
     }
+    // Lost units: red dashed line from the last relay that heard them.
+    for (const u of sc.units) {
+      if (u.status !== 'LOST' || u.via.length < 2) continue;
+      const a = sc.byId.get(u.via[u.via.length - 2]); if (!a) continue;
+      ctx.strokeStyle = C.bad; ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]);
+      ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(u.x), sy(u.y)); ctx.stroke(); ctx.setLineDash([]);
+    }
     // Active paths GS -> ... -> UAV (or -> selected unit).
     for (const p of sc.paths) {
       const solid = sc.meshPrimary;
@@ -255,13 +263,13 @@ export function createMap(canvas, { onView = () => {} } = {}) {
         const a = sc.byId.get(p.ids[i - 1]), b = sc.byId.get(p.ids[i]);
         if (!a || !b) continue;
         const l = linkBetween(a, b);
-        ctx.strokeStyle = qColor(l.margin);
-        ctx.lineWidth = p.sel ? 3 : 2;
-        ctx.globalAlpha = p.sel ? 1 : 0.8;
+        ctx.strokeStyle = qColor(l.margin, true);
+        ctx.lineWidth = p.sel ? 2.5 : 1.5;
+        ctx.globalAlpha = p.sel ? 1 : 0.75;
         ctx.setLineDash(solid ? [] : [7, 5]);
         ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(b.x), sy(b.y)); ctx.stroke();
         ctx.setLineDash([]); ctx.globalAlpha = 1;
-        if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin), 10, 'left', true);
+        if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin, true), 10, 'left', true);
       }
     }
   }

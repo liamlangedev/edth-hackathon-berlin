@@ -1,8 +1,20 @@
+/*
+ * Colour discipline: management by exception (dark-cockpit principle).
+ *   white / grey  neutral status, everything that is fine
+ *   yellow        caution: marginal, degraded, needs attention soon
+ *   red           fault / lost / danger: no-go
+ *   green         only for a few seconds after a value returns from bad to good, then fades to white
+ *   blue          friendly identity on unit symbols (MIL-STD-2525 / APP-6), never a status
+ * Basis: MIL-STD-1472 colour coding (red = failure / danger, yellow = caution / marginal,
+ * white = neutral status, green = in tolerance), as cited from 1472F 5.2.2.1.13 and secondary
+ * sources; the 1472H text itself was not checked. Normal state is deliberately left uncoloured
+ * rather than green so that any colour on screen means "look here".
+ */
 :root {
   --bg: #090c0d; --panel: #0e1315; --panel2: #131a1d; --line: #212b2f; --line2: #2e3a3f;
-  --text: #c5cfcc; --dim: #6f7e81; --faint: #45535700;
-  --accent: #d9d3bd;
-  --ok: #58b368; --warn: #e0a030; --bad: #dc4c3f; --blue: #7cc4ea;
+  --text: #cdd5d2; --hi: #eef2ef; --dim: #6f7e81;
+  --accent: #e3e0d2;
+  --recover: #5fc46f; --warn: #e6b400; --bad: #e0443a; --blue: #7cc4ea;
   --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --ui: "DIN Alternate", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
   font-size: 12px;
@@ -28,19 +40,23 @@ button.primary[aria-pressed="true"] { color: var(--bg); }
 button:disabled { opacity: .35; cursor: default; }
 kbd { font-family: var(--mono); font-size: .85em; border: 1px solid currentColor; padding: 0 .3em; margin-left: .3em; opacity: .75; }
 .grow { flex: 1; }
-.ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .dim { color: var(--dim); }
+.warn { color: var(--warn); } .bad { color: var(--bad); } .dim { color: var(--dim); }
+.recover { animation: recover 6s linear both; }
+@keyframes recover { 0%, 55% { color: var(--recover); } 100% { color: var(--text); } }
+@media (prefers-reduced-motion: reduce) { .recover { animation: none; } }
 
 /* top bar */
 #top { grid-column: 1 / -1; display: flex; align-items: center; gap: 1.2rem; padding: 0 .9rem; background: var(--panel); border-bottom: 1px solid var(--line); white-space: nowrap; }
 #top .brand { font-family: var(--ui); font-weight: 700; letter-spacing: .14em; color: var(--accent); }
 #sector { font-family: var(--ui); letter-spacing: .1em; }
-.tag { font-family: var(--ui); letter-spacing: .12em; color: var(--warn); border: 1px solid var(--warn); padding: 0 .45rem; }
-button.tag { background: transparent; }
+.tag { font-family: var(--ui); font-weight: 700; letter-spacing: .12em; color: var(--bg); background: var(--text); border: 1px solid var(--text); padding: 0 .45rem; }
+button.tag { background: var(--text); color: var(--bg); }
 #net { display: flex; gap: 1.2rem; color: var(--dim); }
 #net b { font-weight: 400; color: var(--text); }
-#net b.ok { color: var(--ok); } #net b.warn { color: var(--warn); } #net b.bad { color: var(--bad); }
-.toggles { display: flex; gap: .4rem; }
-.toggles button[aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: #100c02; }
+#net b.warn { color: var(--warn); } #net b.bad { color: var(--bad); }
+.toggles { display: flex; align-items: center; gap: .4rem; }
+.toggles .lbl { font-family: var(--ui); letter-spacing: .1em; color: var(--dim); font-size: .9rem; margin-right: .2rem; }
+.toggles button.caution[aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: #100c02; }
 #utc { min-width: 12.5rem; text-align: right; color: var(--text); }
 
 /* left panel */
@@ -49,21 +65,24 @@ button.tag { background: transparent; }
 #menu .lbl { font-family: var(--ui); letter-spacing: .1em; color: var(--dim); margin-right: .2rem; font-size: .9rem; }
 #unitsHead { display: flex; gap: 1rem; padding: .3rem .7rem .3rem 1rem; font-family: var(--ui); letter-spacing: .1em; color: var(--dim); border-bottom: 1px solid var(--line); background: var(--panel2); }
 #unitsHead b { font-weight: 400; color: var(--text); }
-#units { list-style: none; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-#units li { flex: 1 1 0; max-height: 7.6rem; min-height: 5.4rem; display: flex; flex-direction: column; justify-content: center; gap: .12rem; padding: .25rem .7rem .25rem 1rem; border-bottom: 1px solid var(--line); border-left: 3px solid var(--ok); cursor: pointer; }
+#units { list-style: none; flex: 1; min-height: 0; overflow-y: auto; }
+#units li { display: flex; flex-direction: column; gap: .25rem; padding: .6rem .8rem .6rem 1rem; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; cursor: pointer; }
 #units li.DEGRADED { border-left-color: var(--warn); }
 #units li.LOST { border-left-color: var(--bad); }
-#units li.LOST .kv { opacity: .5; }
+#units li.LOST .l2, #units li.LOST .kv { opacity: .5; }
 #units li:hover { background: #111719; }
 #units li.sel { background: #182124; box-shadow: inset 0 0 0 1px var(--accent); }
-.l1 { display: grid; grid-template-columns: 4.6rem 6.6rem 1fr auto; align-items: baseline; }
-.l1 .cs { font-weight: 700; color: #e8eeec; font-size: 1.08rem; }
+#units b { font-weight: 400; }
+.l1 { display: grid; grid-template-columns: 5rem 1fr auto; align-items: baseline; }
+.l1 .cs { font-weight: 700; color: var(--hi); font-size: 1.15rem; }
 .l1 .ty { font-family: var(--ui); letter-spacing: .08em; color: var(--dim); font-size: .92rem; }
-.l1 .gr { color: var(--text); }
 .l1 .st { font-family: var(--ui); letter-spacing: .08em; text-align: right; white-space: nowrap; }
-.kv { display: grid; grid-template-columns: 8.7rem 6.1rem 6.4rem 1fr; }
-.kv span { white-space: nowrap; overflow: hidden; }
-.kv i { font-style: normal; font-family: var(--ui); letter-spacing: .06em; color: var(--dim); font-size: .88rem; display: inline-block; width: 2.8rem; }
+.l2 { display: grid; grid-template-columns: 7.2rem 7.4rem 1fr; align-items: baseline; }
+.l2 .gr { text-align: right; }
+.kv { display: grid; grid-template-columns: 9.6rem 7.6rem 1fr; }
+.l2 + .kv { margin-top: .35rem; padding-top: .45rem; border-top: 1px solid var(--line); }
+.kv span, .l2 span { white-space: nowrap; overflow: hidden; }
+.kv i, .l2 i { font-style: normal; font-family: var(--ui); letter-spacing: .06em; color: var(--dim); font-size: .88rem; display: inline-block; width: 2.9rem; }
 
 /* map */
 main { display: grid; grid-template-rows: minmax(0, 1fr) 7.1rem; min-width: 0; min-height: 0; }
@@ -74,7 +93,7 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) 7.1rem; min-width: 0; m
 .ov { position: absolute; background: rgba(9, 12, 13, .88); border: 1px solid var(--line2); padding: .3rem .6rem; }
 #covstat { top: .5rem; left: calc(30px + .6rem); display: flex; gap: 1.1rem; font-size: 1.08rem; }
 #covstat i, #cursor i { font-style: normal; font-family: var(--ui); letter-spacing: .1em; color: var(--dim); margin-right: .4rem; font-size: .9rem; }
-#simmark { top: .5rem; left: 50%; transform: translateX(-50%); border-color: var(--warn); color: var(--warn); font-family: var(--ui); letter-spacing: .16em; pointer-events: none; }
+#simmark { top: .5rem; left: 50%; transform: translateX(-50%); border-color: var(--text); color: var(--text); font-family: var(--ui); letter-spacing: .16em; pointer-events: none; }
 #cursor { bottom: calc(18px + .5rem); left: calc(30px + .6rem); display: flex; align-items: center; gap: 1rem; pointer-events: none; }
 #cursor .scale { display: flex; align-items: center; gap: .5rem; }
 #cursor .scale b { display: inline-block; height: .45rem; border: 1px solid var(--text); border-top: 0; }
@@ -85,7 +104,7 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) 7.1rem; min-width: 0; m
 .sw { width: .9rem; height: .9rem; border: 1px solid var(--line2); display: inline-block; }
 .sw.c1 { background: rgba(78, 118, 150, .30); } .sw.c2 { background: rgba(64, 176, 168, .38); }
 .sw.gap { background: repeating-linear-gradient(135deg, rgba(214, 72, 60, .6) 0 1px, rgba(214, 72, 60, .08) 1px 4px); }
-.ln { width: 1.3rem; height: 2px; display: inline-block; } .ln.ok { background: var(--ok); } .ln.warn { background: var(--warn); }
+.ln { width: 1.3rem; height: 2px; display: inline-block; background: #8d9a9c; } .ln.warn { background: var(--warn); } .ln.bad { background: var(--bad); }
 
 /* deploy bar (replaces the log while an order is being planned) */
 #bottom { position: relative; min-height: 0; display: grid; }
