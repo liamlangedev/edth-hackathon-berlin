@@ -23,7 +23,7 @@ const st = {
   ao: [],                  // area of operations polygon [{x, y}], local metres
   cell: CV.defaultCell,    // coverage cell size [m]
   grid: aoGrid([], CV.defaultCell),
-  covBase: null,           // predicted coverage [%] the operator has accepted as normal
+  base: null,              // accepted coverage baseline { pct, cls } for the current AO and cell size
   aoDraw: null,            // SET AO tool: { pts, hover }
   deploy: null,            // { unitId, hover, pt, cov, route, armed }
   orders: new Map(),       // unitId -> { unitId, x, y, seq, acked, state }
@@ -33,6 +33,8 @@ const st = {
   t0: Date.now(),
   lastMsg: 0,              // time of the last message from the source (heartbeat)
   night: false,            // low-luminance display
+  alarmsOpen: false,       // alarm list expanded beyond UI.alarmRows
+  tone: false,             // tone on a new red alarm
 };
 let derived = { list: [], links: [], cov: null, paths: [], silent: true };
 // The jammer is part of the simulated scenario and independent of GPS jamming.
@@ -59,18 +61,19 @@ function onMsg(m) {
   } else if (m.typ === 'TX') {
     const c = setCmd(m.seq, 'SENT');
     const o = c && st.orders.get(c.unitId);
-    if (o && o.seq === c.seq) o.state = 'SENT';
+    if (o && o.seq === c.seq) o.base = 'SENT';
   } else if (m.typ === 'ACK') {
-    const c = setCmd(m.seq, 'ACK', m.rtt);
+    const c = setCmd(m.seq, 'DELIVERED', m.rtt);
     const o = c && st.orders.get(c.unitId);
     if (!o) return;
-    if (c.kind === 'ABORT') { st.orders.delete(c.unitId); log('NET', `${c.unitId} ORDER ABORTED`); } else if (o.seq === c.seq) { o.acked = true; o.state = 'EN ROUTE'; }
+    // An abort only removes the order it was sent for, not one issued since.
+    if (c.kind === 'ABORT') { if (o.seq === c.ref) { st.orders.delete(c.unitId); log('NET', `${c.unitId} ORDER ABORTED`); } } else if (o.seq === c.seq) { o.acked = true; o.base = 'EN ROUTE'; }
   } else if (m.typ === 'NACK') {
-    const c = setCmd(m.seq, 'NO ACK');
+    const c = setCmd(m.seq, 'NOT DELIVERED');
     if (!c) return;
     const o = st.orders.get(c.unitId);
-    if (c.kind === 'ABORT') { if (o) o.state = 'EN ROUTE'; } else if (o && o.seq === c.seq) st.orders.delete(c.unitId);
-    raiseEvent(`nack:${c.seq}`, 'bad', `${c.unitId} NO ACK — ${c.kind === 'ABORT' ? 'ABORT' : 'ORDER'} #${p4(c.seq)} NOT DELIVERED`);
+    if (c.kind === 'ABORT') { if (o && o.seq === c.ref) o.base = o.acked ? 'EN ROUTE' : 'SENT'; } else if (o && o.seq === c.seq) st.orders.delete(c.unitId);
+    raiseEvent(`nack:${c.seq}`, 'bad', `${c.unitId} ${c.kind === 'ABORT' ? 'ABORT' : 'ORDER'} #${p4(c.seq)} NOT DELIVERED`);
   }
 }
 
@@ -115,7 +118,7 @@ function derive() {
         const a = st.units.get(u.via[i - 1]), b = st.units.get(u.via[i]);
         if (a && b) min = Math.min(min, linkBetween(a, b, e).margin);
       }
-      if (min < R.goodMargin) reasons.push('WEAK LINK');
+      if (min < R.goodMargin) reasons.push('MARGINAL LINK');
       if (u.loss > UI.highLoss && u.seqs.length >= 20) reasons.push('HIGH LOSS');
     }
     const status = silent ? 'STALE' : u.lost ? 'LOST' : reasons.length ? 'DEGRADED' : 'OK';
@@ -135,15 +138,19 @@ function derive() {
   paths.sort((a, b) => a.sel - b.sel);
   for (const o of [...st.orders.values()]) {
     const u = st.units.get(o.unitId); if (!u) continue;
-    // An order to a unit we can no longer hear is unconfirmed until it reports again or is cleared.
-    if (o.acked && o.state !== 'ABORTING') o.state = u.status === 'LOST' ? 'UNCONFIRMED' : 'EN ROUTE';
+    // Any order (queued, sent, en route or being aborted) to a unit we can no longer hear is
+    // unconfirmed until the unit reports again or the operator clears it.
+    o.state = u.status === 'LOST' ? 'UNCONFIRMED' : o.base;
     if (o.acked && u.up && Math.hypot(u.x - o.x, u.y - o.y) < (u.role === 'UAV' ? 450 : 60)) {
       st.orders.delete(o.unitId);
       log('NET', `${u.id} ON STATION ${gridRef(o.x, o.y)}`);
     }
   }
   const cov = silent || !list.length || !st.grid.n ? null : coverage(list, st.grid, e);
-  if (cov && st.covBase == null && now - st.t0 > 5000) st.covBase = cov.pct;
+  // Baseline = what the AO should have with every known unit up and no jamming. It is never taken
+  // from a degraded picture; only SET BASELINE replaces it with the current one.
+  if (cov && !st.base) { const h = coverage(list.map((u) => ({ ...u, up: true })), st.grid); st.base = { pct: h.pct, cls: h.cls }; }
+  if (cov) { cov.lostCells = 0; for (let i = 0; i < cov.total; i++) if (cov.cls[i] === 0 && st.base.cls[i] !== 0) cov.lostCells++; }
   derived = { list, links: silent ? [] : meshLinks(list, e), cov, paths, silent };
   evalAlarms(now);
   // "Known" = the operator has acknowledged every alarm behind this unit's current condition.
@@ -177,9 +184,9 @@ function evalAlarms(now) {
   if (st.cond.gpsJam) add('gps', 'warn', 'GPS JAMMED — UAV POSITIONS ESTIMATED');
   if (feed.on && feed.state && feed.state !== 'up') add('feed', 'warn', FEED_MSG[feed.state][0]);
   const c = derived.cov;
-  if (c && st.covBase != null) {
-    const drop = st.covBase - c.pct;
-    if (drop >= UI.covDropWarn || (alarms.get('cov')?.active && drop >= UI.covDropClear)) add('cov', drop >= UI.covDropBad ? 'bad' : 'warn', `PRED COVERAGE DOWN ${drop} PTS (${st.covBase}% → ${c.pct}%)`, { logged: true });
+  if (c && st.base) {
+    const drop = st.base.pct - c.pct;
+    if (drop >= UI.covDropWarn || (alarms.get('cov')?.active && drop >= UI.covDropClear)) add('cov', drop >= UI.covDropBad ? 'bad' : 'warn', `PRED COVERAGE DOWN ${drop} PTS (${st.base.pct}% → ${c.pct}%)`, { logged: true });
   }
   for (const a of [...alarms.values()]) {
     if (!a.active || want.has(a.key)) continue;
@@ -199,9 +206,10 @@ function evalAlarms(now) {
       if (!a) { a = { key, n: 0 }; alarms.set(key, a); }
       Object.assign(a, { sev: w.sev, text: w.text, since: now, acked: false, active: true, logged: !!w.logged });
       a.n++;
+      if (w.sev === 'bad') beep();
       if (w.logged) log('ALM', w.text, w.sev);
     } else {
-      if (w.sev === 'bad' && a.sev !== 'bad') a.acked = false;   // escalation needs a fresh look
+      if (w.sev === 'bad' && a.sev !== 'bad') { a.acked = false; beep(); }   // escalation needs a fresh look
       a.sev = w.sev; a.text = w.text;
     }
   }
@@ -223,28 +231,56 @@ function ack(key) {
   const a = alarms.get(key); if (!a || a.acked) return;
   a.acked = true;
   log('ALM', `ACK: ${a.text}`);
-  if (key === 'cov' && derived.cov) st.covBase = derived.cov.pct;   // operator accepts the new level
   if (!a.active) alarms.delete(key);
 }
 function ackTop() { const a = sortedAlarms().find((x) => !x.acked); if (a) { ack(a.key); refresh(); } }
-function ackAll() { for (const a of sortedAlarms()) ack(a.key); refresh(); }
+// Only alarms the operator can see are acknowledged in bulk.
+const shownAlarms = () => { const l = sortedAlarms(); return st.alarmsOpen ? l : l.slice(0, UI.alarmRows); };
+function ackAll() { for (const a of shownAlarms()) ack(a.key); refresh(); }
+
+// Optional tone for a new red alarm (off unless switched on; the switch is the user gesture audio needs).
+let audio = null;
+function setTone(on) {
+  st.tone = on;
+  if (on && !audio) try { audio = new AudioContext(); } catch { st.tone = false; }
+  if (st.tone) beep();
+}
+function beep() {
+  if (!st.tone || !audio) return;
+  for (const t of [0, 0.22]) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.value = 0.08;
+    o.connect(g).connect(audio.destination); o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.14);
+  }
+}
 
 function renderAlarms() {
   const list = sortedAlarms(), unack = list.filter((a) => !a.acked);
+  const shown = shownAlarms(), hidden = list.length - shown.length;
   const top = unack.some((a) => a.sev === 'bad') ? 'bad' : 'warn';
-  setHtml($('alarmHead'), !list.length ? '<span>ALARMS <b>NONE</b></span>'
-    : `<span>ALARMS <b class="${unack.length ? top : ''}">${unack.length ? `${unack.length} UNACK` : 'ALL ACKED'}</b> / ${list.length}</span>` +
-      (unack.length ? '<button type="button" data-ackall title="Acknowledge all (Shift+K)">ACK ALL <kbd>⇧K</kbd></button>' : ''));
+  const canAck = shown.some((a) => !a.acked);
+  setHtml($('alarmHead'), (!list.length ? '<span>ALARMS <b>NONE</b></span>'
+    : `<span>ALARMS <b class="${unack.length ? top : ''}">${unack.length ? `${unack.length} UNACK` : 'ALL ACKED'}</b> / ${list.length}</span>`) +
+    `<button type="button" data-tone aria-pressed="${st.tone}" title="Sound a tone when a new red alarm is raised">TONE</button>` +
+    (canAck ? `<button type="button" data-ackall title="Acknowledge the alarms shown (Shift+K)">ACK ${hidden ? 'SHOWN' : 'ALL'} <kbd>⇧K</kbd></button>` : ''));
   const first = unack[0];
-  setHtml($('alarmList'), list.map((a) => `<li class="${a.sev} ${a.acked ? 'ack' : 'unack'}${a.active || a.event ? '' : ' cleared'}">
+  setHtml($('alarmList'), shown.map((a) => `<li class="${a.sev} ${a.acked ? 'ack' : 'unack'}${a.active || a.event ? '' : ' cleared'}">
     <i class="mk"></i><span class="t">${hms(new Date(a.since))}</span>
     <span class="tx">${esc(a.text)}${a.n > 1 ? ` ×${a.n}` : ''}${a.active || a.event ? '' : ' — CLEARED'}</span>
-    ${a.acked ? '<span></span>' : `<button type="button" data-ack="${esc(a.key)}" title="Acknowledge">ACK${a === first ? ' <kbd>K</kbd>' : ''}</button>`}</li>`).join(''));
+    ${a.acked ? '<span></span>' : `<button type="button" data-ack="${esc(a.key)}" title="Acknowledge">ACK${a === first ? ' <kbd>K</kbd>' : ''}</button>`}</li>`).join('') +
+    (hidden || st.alarmsOpen && list.length > UI.alarmRows ? `<li class="more"><button type="button" data-more>${st.alarmsOpen ? 'SHOW FEWER' : `+${hidden} MORE (${list.slice(UI.alarmRows).filter((a) => !a.acked).length} UNACK)`}</button></li>` : ''));
 }
 $('alarms').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.ack) ack(b.dataset.ack); else ackAll();
+  const idx = [...$('alarmList').querySelectorAll('[data-ack]')].indexOf(b);
+  if (b.dataset.ack) ack(b.dataset.ack);
+  else if (b.dataset.more != null) st.alarmsOpen = !st.alarmsOpen;
+  else if (b.dataset.tone != null) setTone(!st.tone);
+  else ackAll();
   refresh();
+  // The list was rebuilt: put keyboard focus on the control that took the old one's place.
+  const next = b.dataset.ack ? $('alarmList').querySelectorAll('[data-ack]') : [];
+  (next[Math.min(Math.max(idx, 0), next.length - 1)] || $('alarmHead').querySelector(b.dataset.tone != null ? '[data-tone]' : b.dataset.more != null ? '[data-more]' : '[data-ackall]') || $('alarmList').querySelector('[data-more]') || rowEls.values().next().value || $('btnDeploy')).focus();
 });
 
 // ---------- rendering ----------
@@ -254,13 +290,21 @@ function schedule() { if (!pending) { pending = true; requestAnimationFrame(() =
 function refresh() {
   derive();
   renderTop(); renderAlarms(); renderUnits(); renderCov(); renderDeploy(); drawMap();
+  // Source silent: one unmistakable marker on the map instead of ten caution tags.
+  const stale = derived.silent && st.lastMsg > 0;
+  $('mapwrap').classList.toggle('stale', stale);
+  $('staleBanner').hidden = !stale;
+  if (stale) $('staleBanner').textContent = `PICTURE NOT CURRENT SINCE ${hms(new Date(st.lastMsg))}`;
 }
 
+let mapDrawQueued = false;
+function queueMapDraw() { if (!mapDrawQueued) { mapDrawQueued = true; requestAnimationFrame(() => { mapDrawQueued = false; drawMap(); }); } }
 function drawMap() {
   map.render({
     units: derived.list, byId: st.units, links: derived.links, paths: derived.paths, cov: derived.cov,
     selId: st.sel, layers: st.layers, meshPrimary: st.cond.starlinkOff || !source.sim,
     orders: [...st.orders.values()], deploy: st.deploy, ao: st.ao, aoDraw: st.aoDraw, env: env(), night: st.night,
+    baseCls: st.base && st.base.cls, hover: cursorPx,
   });
 }
 
@@ -285,7 +329,7 @@ function renderTop() {
     : age > UI.hbWarnMs ? `SOURCE <b class="warn">LAST DATA ${secs(age)} AGO</b>` : 'SOURCE <b>LIVE</b>';
   // Counters are neutral in the normal state; colour only when something is wrong and unacknowledged.
   const al = sortedAlarms(), unack = al.filter((a) => !a.acked);
-  let h = derived.silent ? '<span>NODES <b>NO DATA</b></span>' : `<span>NODES <b class="${up < l.length ? 'bad' : ''}">${up}/${l.length} ONLINE</b></span>`;
+  let h = derived.silent ? '<span>UNITS <b>NO DATA</b></span>' : `<span>UNITS <b class="${up < l.length ? 'bad' : ''}">${up}/${l.length} ONLINE</b></span>`;
   if (al.length) h += `<span>ALARMS <b class="${unack.length ? (unack.some((a) => a.sev === 'bad') ? 'bad' : 'warn') : ''}">${unack.length ? `${unack.length} UNACK` : `${al.length} ACKED`}</b></span>`;
   if (source.sim) h += `<span>UAV LINK VIA <b>${st.cond.starlinkOff ? 'MESH' : 'STARLINK, MESH ON STANDBY'}</b></span>`;
   if (st.cond.stealth) h += '<span>BEACONS <b>OFF, REPORTS EVERY 5 S</b></span>';
@@ -327,7 +371,7 @@ function renderUnits() {
     const age = u.age > ageThr ? `<b class="age ${u.status === 'LOST' ? 'bad' : 'warn'}">AGE ${secs(u.age)}</b>` : '';
     // Issue tag: filled while the alarm is new, outlined once it has been acknowledged.
     const tag = u.status === 'LOST' ? `<span class="st bad"><em>LOST${u.cause ? ` VIA ${esc(u.cause)}` : ''}</em>${age}</span>`
-      : u.status === 'STALE' ? `<span class="st warn">NO DATA${age}</span>`
+      : u.status === 'STALE' ? `<span class="st dim">NO DATA ${secs(u.age)}</span>`
       : u.status === 'DEGRADED' ? `<span class="st warn"><em>${u.reason}</em>${age}</span>`
       : now - u.recoveredAt < RECOVER_MS ? `<span class="st"><b${recovering(u.recoveredAt, now)}>RESTORED</b></span>` : `<span class="st">${age}</span>`;
     const more = !open ? '' : `<div class="kv">${f('RSSI', local ? 'LOCAL' : `${u.rssi} dBm`)}${f('LQI', local ? '--' : u.lqi)}${f('LOSS', `<b class="${u.loss > UI.highLoss ? 'warn' : ''}">${u.loss.toFixed(1)}%</b>`)}</div>
@@ -335,7 +379,7 @@ function renderUnits() {
       <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt} m AGL`)}</div>
       <div class="kv">${f('IMU', esc(u.imu))}${f('FIX', u.fix === 'MESH' ? `<b class="warn">MESH ±${u.epe}m</b>` : 'GPS')}${f('VIA', u.via.length > 1 ? esc(u.via[u.via.length - 2]) : '--')}</div>`;
     setHtml(li.firstChild, `<div class="l1"><span class="cs">${esc(u.id)}</span><span class="ty">${ROLES[u.role].label}</span>${tag}</div>
-      <div class="l2">${f('BATT', batt)}${f('LAT', local ? '--' : `${u.rtt}ms`)}<span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>${more}`);
+      <div class="l2">${f('BATT', batt)}${f('RTT', local ? '--' : `${u.rtt}ms`)}<span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>${more}`);
     const o = st.orders.get(u.id);
     setHtml(li.lastChild, !o ? '' : `<i>ORDER</i><span>→ ${gridRef(o.x, o.y)}</span>` +
       (o.state === 'UNCONFIRMED' ? '<b class="warn">UNCONFIRMED</b><button type="button" data-clear title="Unit lost: it may or may not be executing this order. Remove it from the display.">CLEAR</button>'
@@ -352,39 +396,60 @@ function renderCov() {
   else if (!c) h = `<span><i>PRED COVERAGE</i><b>NO DATA</b></span><span class="dim">${st.grid.n} CELLS NOT RATED</span>`;
   // Counts are cells of the AO.
   else {
-    const drop = st.covBase == null ? 0 : st.covBase - c.pct, a = alarms.get('cov');
+    const drop = st.base ? st.base.pct - c.pct : 0, a = alarms.get('cov');
     const cls = a && a.active ? a.sev : '';
-    h = `<span><i>PRED COVERAGE</i><b class="big ${cls}">${c.pct}%</b>${cls ? ` <b class="${cls}">▼${drop} FROM ${st.covBase}%</b>` : ''}</span>` +
+    h = `<span><i>PRED COVERAGE</i><b class="big ${cls}">${c.pct}%</b>${cls ? ` <b class="${cls}">▼${drop} FROM ${st.base.pct}%</b>` : ''}</span>` +
+      (c.lostCells ? `<span><i>LOST VS BASELINE</i><b class="bad">${c.lostCells}</b></span>` : '') +
       `<span><i>NO LINK</i><b>${c.none}</b>/${c.total}</span><span><i>MARGINAL</i><b>${c.marginal}</b></span>` +
       (c.jammed ? `<span><i>JAMMED</i><b class="bad">${c.jammed}</b></span>` : '');
   }
   setHtml($('covText'), h);
+  // SET BASELINE is offered only when the picture differs from the accepted one.
+  $('covBase').hidden = !(c && st.base && (c.pct !== st.base.pct || c.lostCells));
   for (const b of $('covstat').querySelectorAll('[data-cell]')) b.setAttribute('aria-pressed', String(+b.dataset.cell === st.cell));
 }
 $('covHelp').innerHTML = `<b>PRED COVERAGE</b> is a prediction, not a measurement: the share of cells inside the AO where a UAV at ${R.refRxAlt} m AGL should have a link.<br>
   Each cell is rated at its centre: the best relay's received level (TX power, antenna gain, path loss over distance, height advantage of balloons) minus receiver sensitivity, minus any jamming loss. That is the link margin.<br>
   <b>GOOD</b> ≥ ${CV.goodMargin} dB, no tint. <b class="warn">MARGINAL</b> ${CV.minMargin}–${CV.goodMargin} dB, yellow dots. <b class="bad">NO LINK</b> below ${CV.minMargin} dB, red hatch. <b class="bad">JAMMED</b> = jammer costs ≥ ${CV.jamDegrade} dB, cross-hatch.<br>
-  Only relays that are online and reach the ground station count. Cells outside the AO are not rated. The percentage turns yellow or red when it falls ${UI.covDropWarn} / ${UI.covDropBad} points below the level last accepted.`;
+  Only relays that are online and reach the ground station count. Cells outside the AO are not rated. The baseline is what the AO should have with every known unit online and no jamming. Cells without a link in the baseline are hatched grey; cells that have lost their link since are hatched red, and the percentage turns yellow or red when it falls ${UI.covDropWarn} / ${UI.covDropBad} points below the baseline. It stays that way until coverage recovers or you press SET BASELINE.`;
 $('covstat').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.cell) setCell(+b.dataset.cell);
+  else if (b.id === 'covBase') setBaseline();
   else { $('covHelp').hidden = !$('covHelp').hidden; b.setAttribute('aria-expanded', String(!$('covHelp').hidden)); }
 });
+
+// The operator explicitly accepts the current picture as the new normal.
+function setBaseline() {
+  const c = derived.cov; if (!c) return;
+  log('SYS', `COVERAGE BASELINE SET TO ${c.pct}% BY OPERATOR (WAS ${st.base.pct}%)`);
+  st.base = { pct: c.pct, cls: c.cls };
+  alarms.delete('cov');
+  refresh();
+  $('covInfo').focus();
+}
 
 // ---------- area of operations ----------
 const SECTOR_BOUNDS = { x0: 0, y0: 0, x1: S.w, y1: S.h };
 function setAo(pts, { save = true, refit = true } = {}) {
   st.ao = pts;
   st.grid = aoGrid(pts, st.cell);
-  st.covBase = null;
+  st.base = null;
   if (save) try { localStorage.setItem('c2.ao', JSON.stringify(pts.map((p) => { const g = toGeo(p.x, p.y); return [+g.lat.toFixed(6), +g.lon.toFixed(6)]; }))); } catch { /* storage unavailable */ }
   map.setBounds(pts.length >= 3 ? { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) } : SECTOR_BOUNDS, refit);
   if (started) refresh();
 }
 function setCell(m) {
-  st.cell = m; st.grid = aoGrid(st.ao, m); st.covBase = null;
+  st.cell = m; st.grid = aoGrid(st.ao, m); st.base = null;
   try { localStorage.setItem('c2.cell', String(m)); } catch { /* storage unavailable */ }
   refresh();
+}
+// Why a point cannot be added to the AO being drawn, or ''. Same rules for clicks and typed MGRS.
+function aoPointProblem(p) {
+  if (!p) return 'NOT A VALID MGRS REFERENCE IN THIS ZONE';
+  if (!inSector(p.x, p.y)) return 'POINT IS OUTSIDE THE SECTOR';
+  if (st.aoDraw.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 10)) return 'SAME AS AN EXISTING POINT';
+  return '';
 }
 // Why a polygon cannot be used as an AO, or '' if it can.
 function aoProblem(pts) {
@@ -392,6 +457,7 @@ function aoProblem(pts) {
   const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
   const hit = (a, b, c, d) => cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0;
   const n = pts.length;
+  for (let i = 0; i < n; i++) if (Math.hypot(pts[i].x - pts[(i + 1) % n].x, pts[i].y - pts[(i + 1) % n].y) < 10) return 'TWO POINTS ARE THE SAME';
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     if (j === i + 1 || (i === 0 && j === n - 1)) continue;   // neighbours share a corner
     if (hit(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n])) return 'OUTLINE CROSSES ITSELF';
@@ -429,6 +495,7 @@ function clearAo() {
 function syncAoUi() {
   $('btnAo').setAttribute('aria-pressed', String(!!st.aoDraw));
   $('toolHint').hidden = !st.aoDraw;
+  $('bottom').classList.toggle('tooling', !!st.aoDraw);
   $('mapwrap').classList.toggle('deploying', !!(st.deploy || st.aoDraw));
 }
 $('toolHint').tabIndex = -1;
@@ -438,8 +505,9 @@ $('aoMgrs').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   e.preventDefault();
   const el = e.currentTarget, p = parseMgrs(el.value);
-  el.classList.toggle('err', !p);
-  if (!p) { aoMsg('NOT A VALID MGRS REFERENCE IN THIS ZONE'); return; }
+  const bad = aoPointProblem(p);
+  el.classList.toggle('err', !!bad);
+  if (bad) { aoMsg(bad); return; }
   st.aoDraw.pts.push(p); el.value = ''; aoMsg(''); drawMap();
 });
 
@@ -453,8 +521,9 @@ function renderLog() {
     let text = esc(e.text), state = '';
     if (e.cmd) {
       const c = e.cmd;
-      const cls = c.state === 'NO ACK' ? 'bad' : c.state === 'QUEUED' ? 'dim' : '';
-      const label = c.state === 'ACK' ? `ACK ✓✓ ${c.rtt}ms` : c.state === 'SENT' ? 'SENT ✓' : c.state;
+      // Radio delivery states; "ACK" is kept for the operator acknowledging an alarm.
+      const cls = c.state === 'NOT DELIVERED' ? 'bad' : c.state === 'QUEUED' ? 'dim' : '';
+      const label = c.state === 'DELIVERED' ? `DELIVERED ✓✓ ${c.rtt}ms` : c.state === 'SENT' ? 'SENT ✓' : c.state;
       state = `<span class="state ${cls}">${label}</span>`;
     }
     const rec = e.cls === 'recover' ? recovering(e.t.getTime(), now) : e.cls ? ` class="${e.cls}"` : '';
@@ -493,6 +562,8 @@ function previewCoverage() {
   const d = st.deploy, pt = d.pt || d.hover, u = st.units.get(d.unitId);
   d.cov = null; d.route = null;
   if (!u || !pt) return;
+  // No prediction for a unit we cannot hear, or while the whole picture is stale.
+  if (derived.silent || u.status === 'LOST') return;
   const moved = derived.list.map((n) => (n.id === u.id ? { ...n, x: pt.x, y: pt.y, up: true } : n));
   d.route = routes(moved, env()).get(u.id) || null;   // predicted uplink at the planned position
   if (ROLES[u.role].relay && derived.cov) d.cov = coverage(moved, st.grid, env());
@@ -500,6 +571,8 @@ function previewCoverage() {
 // Why this order needs a deliberate second step, or ''.
 function deployRisk(d) {
   if (!d.unitId || !d.pt) return '';
+  if (derived.silent) return 'PICTURE NOT CURRENT';
+  if (st.units.get(d.unitId)?.status === 'LOST') return 'UNIT LOST';
   if (!d.route) return 'NO LINK AT POSITION';
   if (d.cov && derived.cov && (d.cov.pct < derived.cov.pct || d.cov.none > derived.cov.none)) return 'COVERAGE DROPS';
   return '';
@@ -508,9 +581,15 @@ function deployRisk(d) {
 function renderDeploy() {
   const d = st.deploy; if (!d) return;
   const u = st.units.get(d.unitId), pt = d.pt || d.hover, cur = derived.cov;
-  const list = deployables(), ids = list.map((x) => x.id).join(',');
+  const mark = (x) => (x.status === 'LOST' ? 'LOST' : x.status === 'STALE' ? 'NO DATA' : '');
+  const list = deployables(), ids = list.map((x) => `${x.id}:${mark(x)}`).join(',');
   const chips = $('dpChips');
-  if (chips._ids !== ids) { chips.innerHTML = list.map((x, i) => `<button type="button" data-unit="${esc(x.id)}"><sup>${i + 1}</sup>${esc(x.id)}</button>`).join(''); chips._ids = ids; }
+  if (chips._ids !== ids) {
+    const had = document.activeElement?.dataset?.unit;
+    chips.innerHTML = list.map((x, i) => `<button type="button" data-unit="${esc(x.id)}" class="${mark(x) ? 'off' : ''}"><sup>${i + 1}</sup>${esc(x.id)}${mark(x) ? `<em>${mark(x)}</em>` : ''}</button>`).join('');
+    chips._ids = ids;
+    if (had) chips.querySelector(`[data-unit="${had}"]`)?.focus();
+  }
   for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.unit === d.unitId));
   setHtml($('dpNote'), d.pt ? '' : d.hover ? `${gridRef(d.hover.x, d.hover.y)} CLICK TO SET` : $('dpMgrs').classList.contains('err') ? '<span class="bad">NOT A VALID MGRS IN THIS SECTOR</span>' : '');
   let dist = '--', cov = '--', link = '--';
@@ -522,10 +601,12 @@ function renderDeploy() {
       cov = `${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  NO LINK ${cur.none} → <b class="${dc > 0 ? 'bad' : ''}">${d.cov.none}</b> (${dc > 0 ? '+' : dc < 0 ? '−' : ''}${Math.abs(dc)})`;
     } else cov = `<span class="dim">${ROLES[u.role].relay ? 'NOT RATED' : 'NO CHANGE (END NODE)'}</span>`;
     const r = d.route;
-    if (!r) link = '<b class="bad">NO LINK AT POSITION</b>';
+    if (derived.silent) link = '<b class="bad">PICTURE NOT CURRENT — NO PREDICTION</b>';
+    else if (u.status === 'LOST') link = '<b class="bad">UNIT LOST — DELIVERY NOT ASSURED</b>';
+    else if (!r) link = '<b class="bad">NO LINK AT POSITION</b>';
     else {
       const weak = r.lastMargin < R.goodMargin;
-      link = `VIA ${esc(r.path[r.path.length - 2])}  ${Math.round(r.lastRssi)} dBm  <b class="${weak ? 'warn' : ''}">${weak ? 'WEAK' : 'OK'}</b>  ${r.path.length - 1} HOP`;
+      link = `VIA ${esc(r.path[r.path.length - 2])}  ${Math.round(r.lastRssi)} dBm  <b class="${weak ? 'warn' : ''}">${weak ? 'MARGINAL' : 'OK'}</b>  ${r.path.length - 1} HOP`;
     }
   }
   setHtml($('dpDist'), dist); setHtml($('dpCov'), cov); setHtml($('dpLink'), link);
@@ -546,7 +627,7 @@ function confirmDeploy() {
   const u = st.units.get(d.unitId), seq = ++st.seq, g = toGeo(d.pt.x, d.pt.y);
   const cmd = { seq, unitId: u.id, kind: 'WAYPOINT', state: 'QUEUED', rtt: null };
   st.cmds.set(seq, cmd);
-  st.orders.set(u.id, { unitId: u.id, x: d.pt.x, y: d.pt.y, seq, acked: false, state: 'QUEUED' });
+  st.orders.set(u.id, { unitId: u.id, x: d.pt.x, y: d.pt.y, seq, acked: false, base: 'QUEUED', state: 'QUEUED' });
   log('CMD', `#${p4(seq)} WAYPOINT ${u.id} → ${mgrs(d.pt.x, d.pt.y)}${d.armed ? ` (ARMED: ${d.armedFor})` : ''}`, '', cmd);
   st.sel = u.id;
   source.send({ typ: 'WAYPOINT', dst: u.id, seq, lat: g.lat, lon: g.lon });
@@ -554,10 +635,10 @@ function confirmDeploy() {
   $('btnDeploy').focus();
 }
 function abortOrder(id) {
-  const o = st.orders.get(id); if (!o || o.state === 'ABORTING') return;
-  const seq = ++st.seq, cmd = { seq, unitId: id, kind: 'ABORT', state: 'QUEUED', rtt: null };
+  const o = st.orders.get(id); if (!o || o.base === 'ABORTING') return;
+  const seq = ++st.seq, cmd = { seq, unitId: id, kind: 'ABORT', ref: o.seq, state: 'QUEUED', rtt: null };
   st.cmds.set(seq, cmd);
-  o.state = 'ABORTING';
+  o.base = o.state = 'ABORTING';
   log('CMD', `#${p4(seq)} ABORT ORDER ${id}`, '', cmd);
   source.send({ typ: 'ABORT', dst: id, seq });
   refresh();
@@ -582,7 +663,7 @@ $('dpMgrs').addEventListener('keydown', (e) => {
 });
 
 // ---------- interop: export files and live feed ----------
-const snap = () => snapshot({ units: derived.list, ao: st.ao, cov: derived.cov || coverage([], aoGrid([], st.cell)), jammers: env().jammers, sim: source.sim });
+const snap = () => snapshot({ units: derived.list, ao: st.ao, cov: derived.cov, cell: st.cell, jammers: env().jammers, sim: source.sim });
 function download(name, text, type) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
@@ -666,15 +747,16 @@ const evPt = (e) => { const r = mapEl.getBoundingClientRect(); return { px: e.cl
 mapEl.addEventListener('mousemove', (e) => {
   const { px, py } = evPt(e), w = map.toWorld(px, py);
   cursorPx = { px, py }; renderCursor();
-  if (st.aoDraw) { st.aoDraw.hover = w; drawMap(); }
+  if (st.aoDraw) st.aoDraw.hover = w;
+  queueMapDraw();   // hover fans out stacked symbols
   if (st.deploy && !st.deploy.pt) {
     st.deploy.hover = inSector(w.x, w.y) ? w : null;
     previewCoverage(); renderDeploy(); drawMap();
   }
 });
 mapEl.addEventListener('mouseleave', () => {
-  cursorPx = null; renderCursor();
-  if (st.aoDraw && st.aoDraw.hover) { st.aoDraw.hover = null; drawMap(); }
+  cursorPx = null; renderCursor(); queueMapDraw();
+  if (st.aoDraw && st.aoDraw.hover) st.aoDraw.hover = null;
   if (st.deploy && st.deploy.hover) { st.deploy.hover = null; previewCoverage(); renderDeploy(); drawMap(); }
 });
 mapEl.addEventListener('click', (e) => {
@@ -684,7 +766,7 @@ mapEl.addEventListener('click', (e) => {
   if (st.aoDraw) {
     const pts = st.aoDraw.pts, near = (p) => { const s = map.toScreen(p.x, p.y); return Math.hypot(s.x - px, s.y - py) < 9; };
     if (pts.length >= 3 && near(pts[0])) finishAo();          // click the first point to close
-    else if (!pts.length || !near(pts[pts.length - 1])) { pts.push(w); aoMsg(''); drawMap(); }
+    else if (!pts.length || !near(pts[pts.length - 1])) { const bad = aoPointProblem(w); aoMsg(bad); if (!bad) pts.push(w); drawMap(); }
     return;
   }
   if (st.deploy) {
@@ -716,8 +798,8 @@ function toggleRow(id) {
 }
 $('units').addEventListener('click', (e) => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
-  if (e.target.closest('[data-abort]')) abortOrder(li.dataset.id);
-  else if (e.target.closest('[data-clear]')) clearOrder(li.dataset.id);
+  if (e.target.closest('[data-abort]')) { abortOrder(li.dataset.id); li.focus(); }
+  else if (e.target.closest('[data-clear]')) { clearOrder(li.dataset.id); li.focus(); }
   else toggleRow(li.dataset.id);
 });
 $('units').addEventListener('dblclick', (e) => {
@@ -759,7 +841,9 @@ const COND_LOG = { starlinkOff: ['STARLINK OFF — MESH PRIMARY', 'STARLINK AVAI
 function setCond(k, v, quiet) {
   if (!source.sim) return;
   st.cond[k] = v; source.setCondition(k, v);
-  document.querySelector(`[data-cond="${k}"]`).setAttribute('aria-pressed', String(v));
+  const btn = document.querySelector(`[data-cond="${k}"]`);
+  btn.setAttribute('aria-pressed', String(v));
+  if (k === 'starlinkOff') btn.textContent = `STARLINK: ${v ? 'DOWN' : 'UP'}`;   // a state, not a double negative
   if (!quiet) log('SYS', COND_LOG[k][v ? 0 : 1], v && k !== 'stealth' ? 'warn' : '');
   schedule();
 }
@@ -837,4 +921,4 @@ if (params.get('hook')) {
     if (go === 'confirm') setTimeout(() => { st.deploy.armed = true; st.deploy.armedFor = deployRisk(st.deploy); confirmDeploy(); }, 600);
   }, 2200);
 }
-window.__c2 = { st, source, map, alarms, derived: () => derived, snap, exports: { toCoT, toCoTFile, toGeoJSON, toKML } };
+window.__c2 = { st, source, map, alarms, onMsg, derived: () => derived, snap, exports: { toCoT, toCoTFile, toGeoJSON, toKML } };

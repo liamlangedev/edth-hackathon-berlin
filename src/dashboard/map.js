@@ -26,7 +26,7 @@ const K_MAX = 0.8;              // closest zoom [px per metre]
 export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
   const ctx = canvas.getContext('2d');
   // View: k = px per metre, (ox, oy) = screen position of the sector's NW corner.
-  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, crossHatch = null, stipple = [], last = null;
+  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, hatchBase = null, crossHatch = null, stipple = [], last = null;
   let bounds = { x0: 0, y0: 0, x1: S.w, y1: S.h };   // what FIT shows (the AO)
 
   const sx = (x) => ox + x * k;
@@ -83,7 +83,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       pc.stroke();
       return ctx.createPattern(p, 'repeat');
     };
-    hatch = pattern(C.gapLine, false); crossHatch = pattern(C.jamLine, true);
+    hatch = pattern(C.gapLine, false); crossHatch = pattern(C.jamLine, true); hatchBase = pattern('rgba(200,208,205,0.38)', false);
     // Marginal cells: a sparse yellow stipple instead of a wash, so the imagery stays readable.
     stipple = [0.45, 0.7, 1].map((a, i) => {
       const p = document.createElement('canvas'); p.width = p.height = 8 * dpr;
@@ -185,7 +185,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.font = `${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
     if (back) {
       const w = ctx.measureText(txt).width;
-      ctx.fillStyle = 'rgba(9,12,13,0.86)'; ctx.fillRect(Math.round(x) - 3, Math.round(y - size / 2) - 2, Math.ceil(w) + 6, size + 3);
+      const x0 = align === 'right' ? x - w : x;
+      ctx.fillStyle = 'rgba(9,12,13,0.86)'; ctx.fillRect(Math.round(x0) - 3, Math.round(y - size / 2) - 2, Math.ceil(w) + 6, size + 3);
       ctx.fillStyle = color; ctx.fillText(txt, x, y); return;
     }
     ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.lineJoin = 'round';
@@ -210,16 +211,18 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   // Coverage per AO cell: good = no tint, marginal = sparse yellow stipple (denser the weaker the signal),
   // no link = red hatch, jammed = red cross-hatch on top. Cells are batched per style.
-  function coverageLayer(cov, preview) {
+  // No-link cells that are also without a link in the accepted baseline are neutral (grey hatch);
+  // red is kept for cells that have lost their link since.
+  function coverageLayer(cov, preview, baseCls) {
     const g = cov.grid, cs = g.cell * k, show = preview || cov;
-    const none = new Path2D(), jam = new Path2D(), better = new Path2D(), worse = new Path2D();
+    const none = new Path2D(), noneBase = new Path2D(), jam = new Path2D(), better = new Path2D(), worse = new Path2D();
     const marg = [new Path2D(), new Path2D(), new Path2D()];
     const span = CV.goodMargin - CV.minMargin;
     for (let i = 0; i < g.n; i++) {
       const x = sx(g.xs[i]), y = sy(g.ys[i] + g.cell);
       if (x > W || y > H || x + cs < 0 || y + cs < 0) continue;
       const c = show.cls[i];
-      if (c === CLS.NONE) none.rect(x, y, cs, cs);
+      if (c === CLS.NONE) (baseCls && baseCls[i] === CLS.NONE ? noneBase : none).rect(x, y, cs, cs);
       else if (c === CLS.MARGINAL) marg[Math.min(2, Math.floor(((CV.goodMargin - show.margin[i]) / span) * 3))].rect(x, y, cs, cs);
       if (show.jam[i]) jam.rect(x, y, cs, cs);
       if (preview && c !== cov.cls[i]) (c > cov.cls[i] ? better : worse).rect(x + 1.5, y + 1.5, cs - 3, cs - 3);
@@ -228,7 +231,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.fillStyle = C.gapFill; ctx.fill(none);
     // Anchor the patterns to the map, not the screen, so they do not crawl while panning.
     const hx = ((ox % 8) + 8) % 8, hy = ((oy % 8) + 8) % 8;
-    for (const [pat, path] of [[stipple[0], marg[0]], [stipple[1], marg[1]], [stipple[2], marg[2]], [hatch, none], [crossHatch, jam]]) {
+    for (const [pat, path] of [[stipple[0], marg[0]], [stipple[1], marg[1]], [stipple[2], marg[2]], [hatchBase, noneBase], [hatch, none], [crossHatch, jam]]) {
       ctx.save(); ctx.clip(path); ctx.translate(hx, hy); ctx.fillStyle = pat; ctx.fillRect(-hx, -hy, W + 8, H + 8); ctx.restore();
     }
     // Deploy preview: cells that would get better (white) or worse (red).
@@ -263,17 +266,22 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   }
 
   // Jammers: hostile (red diamond) marker and the zone where they cost CV.jamDegrade dB or more.
+  // Jammers are an assessment injected by the simulator, not a detection: suspect affiliation
+  // (dashed hostile frame) and a soft band for the estimated reach instead of a hard edge.
   function jammerLayer(sc) {
     for (const j of sc.env.jammers) {
-      const px = Math.round(sx(j.x)), py = Math.round(sy(j.y));
-      ctx.strokeStyle = C.casing; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, jamRadius(j) * k, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = C.bad; ctx.lineWidth = 1.5; ctx.setLineDash([8, 5]); ctx.stroke(); ctx.setLineDash([]);
+      const px = Math.round(sx(j.x)), py = Math.round(sy(j.y)), r = jamRadius(j) * k;
+      const g = ctx.createRadialGradient(px, py, r * 0.72, px, py, r * 1.28);
+      g.addColorStop(0, 'rgba(224,68,58,0)'); g.addColorStop(0.5, 'rgba(224,68,58,0.30)'); g.addColorStop(1, 'rgba(224,68,58,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, r * 1.28, 0, Math.PI * 2); ctx.arc(px, py, r * 0.72, 0, Math.PI * 2, true); ctx.fill();
       ctx.fillStyle = '#3a0f0c'; ctx.strokeStyle = C.bad; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(px, py - 13); ctx.lineTo(px + 13, py); ctx.lineTo(px, py + 13); ctx.lineTo(px - 13, py); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, py - 15); ctx.lineTo(px + 15, py); ctx.lineTo(px, py + 15); ctx.lineTo(px - 15, py); ctx.closePath(); ctx.fill();
+      ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
       ctx.strokeStyle = '#ffd9d5'; ctx.lineWidth = 1.4; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(-7 + px, py + 2); ctx.lineTo(px - 3, py - 3); ctx.lineTo(px, py + 3); ctx.lineTo(px + 3, py - 3); ctx.lineTo(px + 7, py + 2); ctx.stroke();
-      label(j.id, px + 19, py - 7, C.bad, 13, 'left', true);
-      label('JAMMER', px + 19, py + 9, C.bad, 12, 'left', true);
+      ctx.beginPath(); ctx.moveTo(px - 7, py + 2); ctx.lineTo(px - 3, py - 3); ctx.lineTo(px, py + 3); ctx.lineTo(px + 3, py - 3); ctx.lineTo(px + 7, py + 2); ctx.stroke();
+      label(`${j.id} JAMMER`, px + 21, py - 8, C.bad, 13, 'left', true);
+      label('SIM INJECT \u00b7 ASSESSED', px + 21, py + 9, C.bad, 12, 'left', true);
+      label(`REACH ~${(jamRadius(j) / 1000).toFixed(1)} KM`, px + 21, py + 25, C.bad, 12, 'left', true);
     }
   }
 
@@ -379,45 +387,138 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.restore();
   }
 
+  // ---- unit layout: stacked symbols fan out on hover / selection, labels avoid symbols and each other ----
+  const HW = 12.5 * SYM, HH = 8.5 * SYM, CLUSTER = 30;
+  const SEVERITY = { OK: 0, STALE: 0, DEGRADED: 1, LOST: 2 };
+  let placed = [], fanKey = null;
+  function layout(sc) {
+    const items = sc.units.map((u) => ({ u, tx: sx(u.x), ty: sy(u.y), x: sx(u.x), y: sy(u.y), fan: false, out: null }));
+    const root = items.map((_, i) => i);
+    const find = (i) => (root[i] === i ? i : (root[i] = find(root[i])));
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      if (Math.hypot(items[i].tx - items[j].tx, items[i].ty - items[j].ty) < CLUSTER) root[find(i)] = find(j);
+    }
+    const groups = new Map();
+    items.forEach((it, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(it); });
+    let hovered = null;
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const cx = g.reduce((a, it) => a + it.tx, 0) / g.length, cy = g.reduce((a, it) => a + it.ty, 0) / g.length;
+      const key = g.map((it) => it.u.id).sort().join(','), R = Math.max(40, g.length * 13);
+      const near = sc.hover && Math.hypot(sc.hover.px - cx, sc.hover.py - cy) < (fanKey === key ? R + 44 : PICK);
+      if (near) hovered = key;
+      if (!near && !g.some((it) => it.u.id === sc.selId)) { g[0].stack = g.length; continue; }
+      g.sort((a, b) => a.u.id.localeCompare(b.u.id, 'en', { numeric: true }));
+      g.forEach((it, n) => {
+        const a = -Math.PI / 2 + (n * 2 * Math.PI) / g.length;
+        it.x = cx + R * Math.cos(a); it.y = cy + R * Math.sin(a) * 0.8; it.fan = true; it.out = [Math.cos(a), Math.sin(a)];
+      });
+    }
+    fanKey = hovered;
+    // Worst status is drawn last, i.e. on top; the selected unit above everything.
+    items.sort((a, b) => (a.u.id === sc.selId) - (b.u.id === sc.selId) || SEVERITY[a.u.status] - SEVERITY[b.u.status]);
+    return items;
+  }
+
+  // Label block: callsign, secondary line (AGL / EST), and a link-status chip
+  // (filled = new, outline = acknowledged), the same language as the unit list.
+  function blockOf(u) {
+    const lost = u.status === 'LOST', stale = u.status === 'STALE';
+    const lines = [{ t: u.id, size: 13, col: lost ? C.bad : u.status === 'DEGRADED' ? C.warn : C.text }];
+    const sub = stale ? 'NO DATA' : u.fix === 'MESH' && !lost ? `EST \u00b1${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') && !lost ? `${u.alt}m AGL` : '';
+    if (sub) lines.push({ t: sub, size: 12, col: '#a3b0b2' });
+    if (lost || u.status === 'DEGRADED') lines.push({ t: lost ? 'LOST' : u.reason, size: 12, chip: lost ? C.bad : C.warn, known: u.known });
+    let w = 0;
+    for (const l of lines) { ctx.font = `${l.size}px ${FONT}`; l.w = ctx.measureText(l.t).width + (l.chip ? 8 : 0); w = Math.max(w, l.w); }
+    return { lines, w: Math.ceil(w) + 6, h: lines.length * 16 + 2 };
+  }
+  const hits = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  function placeLabels(items) {
+    const symbols = items.map((it) => [it.x - HW - 3, it.y - HH - 3, it.x + HW + 3, it.y + HH + 3]);
+    const taken = [];
+    // Highest priority first: selected, then worst status.
+    for (const it of [...items].reverse()) {
+      const b = blockOf(it.u), own = items.indexOf(it), gap = 7;
+      const cand = [];
+      for (const far of [0, 26, 52]) {
+        const dx = HW + gap + far, dy = HH + 5 + far;
+        cand.push([it.x + dx, it.y - b.h / 2], [it.x - dx - b.w, it.y - b.h / 2], [it.x + HW * 0.4 + far, it.y - dy - b.h], [it.x + HW * 0.4 + far, it.y + dy],
+          [it.x - b.w - HW * 0.4 - far, it.y - dy - b.h], [it.x - b.w - HW * 0.4 - far, it.y + dy]);
+      }
+      if (it.out) cand.unshift([it.x + it.out[0] * (HW + gap) + (it.out[0] < -0.3 ? -b.w : it.out[0] < 0.3 ? -b.w / 2 : 0), it.y + it.out[1] * (HH + gap + 6) + (it.out[1] < -0.3 ? -b.h : it.out[1] < 0.3 ? -b.h / 2 : 0)]);
+      let pick = cand[0], n = 0;
+      for (let c = 0; c < cand.length; c++) {
+        const r = [cand[c][0], cand[c][1], cand[c][0] + b.w, cand[c][1] + b.h];
+        if (r[0] < GUT.l + 2 || r[2] > W - 2 || r[1] < 2 || r[3] > H - GUT.b - 2) continue;
+        if (symbols.some((s, i) => i !== own && hits(r, s)) || taken.some((t) => hits(r, t))) continue;
+        pick = cand[c]; n = c; break;
+      }
+      it.label = { x: pick[0], y: pick[1], b, leader: n >= (it.out ? 3 : 2) };
+      taken.push([pick[0], pick[1], pick[0] + b.w, pick[1] + b.h]);
+    }
+  }
+  function drawLabel(it) {
+    const { x, y, b, leader } = it.label;
+    if (leader) {   // label moved away from its symbol: tie them together
+      const lx = Math.max(x, Math.min(x + b.w, it.x)), ly = Math.max(y, Math.min(y + b.h, it.y));
+      seg(it.x, it.y, lx, ly, C.text, 1, [], 0.7);
+    }
+    ctx.fillStyle = 'rgba(9,12,13,0.86)'; ctx.fillRect(Math.round(x), Math.round(y), b.w, b.h);
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    b.lines.forEach((l, i) => {
+      const ly = Math.round(y) + 9 + i * 16;
+      ctx.font = `${l.size}px ${FONT}`;
+      if (l.chip) {
+        const rx = Math.round(x) + 2.5, ry = ly - 7.5;
+        ctx.strokeStyle = ctx.fillStyle = l.chip; ctx.lineWidth = 1;
+        if (l.known) ctx.strokeRect(rx, ry, l.w, 14); else ctx.fillRect(rx - 0.5, ry - 0.5, l.w + 1, 15);
+        ctx.fillStyle = l.known ? l.chip : '#100c02'; ctx.fillText(l.t, rx + 4, ly);
+      } else { ctx.fillStyle = l.col; ctx.fillText(l.t, Math.round(x) + 3, ly); }
+    });
+  }
+
   function unitsLayer(sc) {
-    for (const u of sc.units) {
-      const px = sx(u.x), py = sy(u.y);
+    placed = layout(sc);
+    placeLabels(placed);
+    // Fanned-out symbols keep a tie to where the unit really is.
+    for (const it of placed) {
+      if (!it.fan) continue;
+      seg(it.tx, it.ty, it.x, it.y, C.text, 1, [], 0.8);
+      ctx.fillStyle = C.text; ctx.beginPath(); ctx.arc(it.tx, it.ty, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const it of placed) {
+      const u = it.u, px = it.x, py = it.y;
       const lost = u.status === 'LOST', stale = u.status === 'STALE';
       if (u.fix === 'MESH' && !lost) {   // position is a trilateration estimate
         ctx.strokeStyle = C.frame; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.arc(px, py, Math.max(u.epe * k, 16), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(it.tx, it.ty, Math.max(u.epe * k, 16), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
       if (u.spd > 1 && !lost) {          // velocity leader
-        const a = (u.hdg * Math.PI) / 180, len = 14 + Math.min(u.spd, 60) * 0.3, r0 = 12.5 * SYM + 2;
+        const a = (u.hdg * Math.PI) / 180, len = 14 + Math.min(u.spd, 60) * 0.3, r0 = HW + 2;
         ctx.strokeStyle = C.frame; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(px + Math.sin(a) * r0, py - Math.cos(a) * r0); ctx.lineTo(px + Math.sin(a) * (r0 + len), py - Math.cos(a) * (r0 + len)); ctx.stroke();
       }
       if (sc.selId === u.id && ROLES[u.role].relay && !lost) {
         ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.globalAlpha = 0.7;
-        ctx.beginPath(); ctx.arc(px, py, covRadius(u) * k, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.beginPath(); ctx.arc(it.tx, it.ty, covRadius(u) * k, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       }
       symbol(u, px, py, { dim: lost || stale });
-      // Operational condition bar below the frame (2525 style): none = fully capable,
-      // yellow = degraded, red = lost. Filled while the alarm is new, outline once acknowledged.
-      if (u.status !== 'OK' && !stale) {
-        const bw = Math.round(25 * SYM), bx = Math.round(px - bw / 2) + 0.5, by = Math.round(py + 8.5 * SYM) + 4.5;
-        ctx.fillStyle = C.halo; ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, 8);
-        ctx.strokeStyle = ctx.fillStyle = lost ? C.bad : C.warn; ctx.lineWidth = 1;
-        if (u.known) ctx.strokeRect(bx, by, bw, 5); else ctx.fillRect(bx - 0.5, by - 0.5, bw + 1, 6);
+      if (lost) {                        // broken link: the unit is not answering
+        ctx.strokeStyle = C.halo; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(px - HW + 3, py + HH - 3); ctx.lineTo(px + HW - 3, py - HH + 3); ctx.stroke();
+        ctx.strokeStyle = C.bad; ctx.lineWidth = 2.5; ctx.stroke(); ctx.lineCap = 'butt';
       }
+      if (it.stack) label(`\u00d7${it.stack}`, px - HW - 4, py - HH - 6, C.text, 12, 'right', true);
       if (sc.selId === u.id) {           // selection brackets
         ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5;
-        const bx = 12.5 * SYM + 6, by = 8.5 * SYM + (u.status !== 'OK' && !stale ? 14 : 6), t = 6; ctx.beginPath();
+        const bx = HW + 6, by = HH + 6, t = 6; ctx.beginPath();
         for (const [qx, qy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
           ctx.moveTo(px + qx * bx, py + qy * (by - t)); ctx.lineTo(px + qx * bx, py + qy * by); ctx.lineTo(px + qx * (bx - t), py + qy * by);
         }
         ctx.stroke();
       }
-      const col = lost ? C.bad : u.status === 'DEGRADED' ? C.warn : C.text;
-      label(u.id, px + LBL, py - 7, col, 13, 'left', true);
-      const sub = stale ? 'NO DATA' : lost ? 'LOST' : u.fix === 'MESH' ? `EST ±${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') ? `${u.alt}m AGL` : '';
-      if (sub) label(sub, px + LBL, py + 9, lost ? C.bad : '#a3b0b2', 12, 'left', true);
     }
+    for (const it of placed) drawLabel(it);
   }
 
   function ordersLayer(sc) {
@@ -453,7 +554,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     if (!W) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     backdrop(sc.layers.sat, sc.night);
-    if (sc.layers.cov && sc.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov);
+    if (sc.layers.cov && sc.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov, sc.baseCls);
     gridLayer();
     aoLayer(sc);
     jammerLayer(sc);
@@ -467,9 +568,10 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     gutterLayer(sc.night);
   }
 
-  function pick(px, py, units) {
+  // Picks at the drawn position (fanned out or not); among stacked symbols the top one wins.
+  function pick(px, py) {
     let best = null, bd = PICK;
-    for (const u of units) { const d = Math.hypot(sx(u.x) - px, sy(u.y) - py); if (d < bd) { bd = d; best = u; } }
+    for (const it of placed) { const d = Math.hypot(it.x - px, it.y - py); if (d <= bd + 0.5) { bd = Math.min(bd, d); best = it.u; } }
     return best;
   }
 
@@ -478,5 +580,6 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds,
     toScreen: (x, y) => ({ x: sx(x), y: sy(y) }),
     scale: () => k, gridStep, zoom: () => k / kFit, satStatus,
+    debugPlaced: () => placed.map((p) => ({ id: p.u.id, x: p.x, y: p.y, fan: p.fan })),
   };
 }

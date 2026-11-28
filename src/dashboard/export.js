@@ -25,9 +25,11 @@ const CLASS_NAME = { [CLS.GOOD]: 'good', [CLS.MARGINAL]: 'marginal', [CLS.NONE]:
 //   UAV      a-f-A-M-F-Q      friendly air, military, fixed wing, drone / RPV (2525D 110300)
 const COT_TYPE = { GS: 'a-f-G-U-U-S', RELAY: 'a-f-G-U-U-S-R', BALLOON: 'a-f-A-M-L', UAV: 'a-f-A-M-F-Q' };
 
-export function snapshot({ units, ao, cov, jammers, sim }) {
+// cov is null when nothing is rated (no data, source silent, no AO): the exports then say
+// "not rated" instead of reporting 0 %.
+export function snapshot({ units, ao, cov, cell, jammers, sim }) {
   const ll = (x, y) => { const g = toGeo(x, y); return [r6(g.lat), r6(g.lon)]; };
-  const g = cov.grid, cells = [];
+  const g = cov ? cov.grid : { n: 0, cell }, cells = [];
   for (let i = 0; i < g.n; i++) {
     const x = g.xs[i], y = g.ys[i], c = g.cell;
     cells.push({ cls: CLASS_NAME[cov.cls[i]], margin: Math.round(cov.margin[i] * 10) / 10, jammed: !!cov.jam[i], ring: [ll(x, y), ll(x + c, y), ll(x + c, y + c), ll(x, y + c)] });
@@ -44,7 +46,9 @@ export function snapshot({ units, ao, cov, jammers, sim }) {
       };
     }),
     ao: ao.map((p) => ll(p.x, p.y)),
-    coverage: { cell_m: g.cell, ref_alt_m: R.refRxAlt, pct: cov.pct, total: cov.total, good: cov.good, marginal: cov.marginal, no_link: cov.none, jammed: cov.jammed, cells },
+    coverage: cov
+      ? { rated: true, cell_m: g.cell, ref_alt_m: R.refRxAlt, pct: cov.pct, total: cov.total, good: cov.good, marginal: cov.marginal, no_link: cov.none, jammed: cov.jammed, cells }
+      : { rated: false, cell_m: g.cell, ref_alt_m: R.refRxAlt, pct: null, total: 0, good: null, marginal: null, no_link: null, jammed: null, cells },
     jammers: jammers.map((j) => { const [lat, lon] = ll(j.x, j.y); return { id: j.id, lat, lon, radius_m: Math.round(jamRadius(j)) }; }),
   };
 }
@@ -92,15 +96,15 @@ export function toCoTEvents(s, { staleS = 300 } = {}) {
         uid: `${pre}MESHC2.${u.id}`, type: COT_TYPE[u.role] || 'a-f-G', time: u.last_seen, staleS, lat: u.lat, lon: u.lon,
         ce: u.fix === 'MESH' ? u.epe_m : 10, how: u.fix === 'MESH' ? 'm-r' : 'm-g',
         detail: `<contact callsign="${xml(pre + u.id)}"/>` +
-          `<remarks>${xml(`${tag}${u.type}. ${lost ? `LOST, last heard ${u.last_seen}` : `${u.status}${u.issue ? ` (${u.issue})` : ''}`}. Height ${u.alt_agl_m} m AGL. Latency ${u.latency_ms} ms, loss ${u.loss_pct}%, ${u.hops} hop(s), ${u.mgrs}`)}</remarks>` +
+          `<remarks>${xml(`${tag}${u.type}. ${lost ? `LOST, last heard ${u.last_seen}` : `${u.status}${u.issue ? ` (${u.issue})` : ''}`}. Height ${u.alt_agl_m} m AGL. RTT ${u.latency_ms} ms, loss ${u.loss_pct}%, ${u.hops} hop(s), ${u.mgrs}`)}</remarks>` +
           (u.battery != null ? `<status battery="${u.battery}"/>` : '') +
           `<track course="${u.heading_deg || 0}" speed="${u.speed_ms || 0}"/>`,
       }),
     };
   });
   for (const j of s.jammers) ev.push({ uid: `${pre}MESHC2.${j.id}`, lost: false, xml: cotEvent({
-    uid: `${pre}MESHC2.${j.id}`, type: 'a-h-G', time: s.time, staleS, lat: j.lat, lon: j.lon, ce: j.radius_m, how: 'h-e',
-    detail: `<contact callsign="${xml(pre + j.id)}"/><remarks>${xml(`${tag}RF jammer, degraded reception within ${j.radius_m} m`)}</remarks>`,
+    uid: `${pre}MESHC2.${j.id}`, type: 'a-s-G', time: s.time, staleS, lat: j.lat, lon: j.lon, ce: j.radius_m, how: 'h-e',   // suspect: assessed, not confirmed
+    detail: `<contact callsign="${xml(pre + j.id)}"/><remarks>${xml(`${tag}Assessed RF jammer (not confirmed), reception degraded out to roughly ${j.radius_m} m`)}</remarks>`,
   }) });
   if (s.ao.length >= 3) {
     const c = s.coverage, lat = s.ao.reduce((a, p) => a + p[0], 0) / s.ao.length, lon = s.ao.reduce((a, p) => a + p[1], 0) / s.ao.length;
@@ -108,7 +112,7 @@ export function toCoTEvents(s, { staleS = 300 } = {}) {
       uid: `${pre}MESHC2.AO`, type: 'u-d-f', time: s.time, staleS, lat: r6(lat), lon: r6(lon), how: 'h-e',
       detail: [...s.ao, s.ao[0]].map(([a, b]) => `<link point="${a},${b}"/>`).join('') +
         `<strokeColor value="-1"/><strokeWeight value="2.0"/><fillColor value="0"/><labels_on value="true"/><contact callsign="${pre}MESH AO"/>` +
-        `<remarks>${xml(c.total ? `${tag}Predicted mesh coverage ${c.pct}% of AO: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)` : `${tag}Coverage not rated (no data)`)}</remarks>`,
+        `<remarks>${xml(c.rated ? `${tag}Predicted mesh coverage ${c.pct}% of AO: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)` : `${tag}Mesh coverage not rated (no current data)`)}</remarks>`,
     }) });
   }
   return ev;
@@ -122,7 +126,7 @@ export function toKML(s) {
   const poly = (name, style, pts, desc = '') => `<Placemark><name>${xml(name)}</name>${desc ? `<description>${xml(desc)}</description>` : ''}<styleUrl>#${style}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coords(pts)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
   const circle = (lat, lon, r) => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return [lat + (r * Math.cos(a)) / 110540, lon + (r * Math.sin(a)) / (111320 * Math.cos((lat * Math.PI) / 180))]; });
   const c = s.coverage;
-  const units = s.units.map((u) => `<Placemark><name>${xml((s.sim ? 'SIM-' : '') + u.id)}</name><description>${xml(`${u.type}, ${u.status}${u.issue ? ` (${u.issue})` : ''}, battery ${u.battery == null ? 'ext' : `${u.battery}%`}, latency ${u.latency_ms} ms, ${u.mgrs}`)}</description><styleUrl>#unit</styleUrl><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${u.lon},${u.lat},${u.alt_agl_m}</coordinates></Point></Placemark>`).join('');
+  const units = s.units.map((u) => `<Placemark><name>${xml((s.sim ? 'SIM-' : '') + u.id)}</name><description>${xml(`${u.type}, ${u.status}${u.issue ? ` (${u.issue})` : ''}, battery ${u.battery == null ? 'ext' : `${u.battery}%`}, RTT ${u.latency_ms} ms, ${u.mgrs}`)}</description><styleUrl>#unit</styleUrl><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${u.lon},${u.lat},${u.alt_agl_m}</coordinates></Point></Placemark>`).join('');
   const cells = c.cells.filter((x) => x.cls !== 'good' || x.jammed).map((x) => poly(x.jammed ? 'jammed' : x.cls, x.jammed ? 'jam' : x.cls, x.ring, `margin ${x.margin} dB`)).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Mesh C2 ${xml(s.time)}${s.sim ? ' (SIMULATED)' : ''}</name>
@@ -132,7 +136,7 @@ export function toKML(s) {
 <Style id="no_link"><LineStyle><width>0</width></LineStyle><PolyStyle><color>773a44e0</color></PolyStyle></Style>
 <Style id="jam"><LineStyle><color>ff3a44e0</color><width>1</width></LineStyle><PolyStyle><color>993a44e0</color></PolyStyle></Style>
 <Folder><name>Units</name>${units}</Folder>
-<Folder><name>AO</name>${s.ao.length >= 3 ? poly('AO', 'ao', s.ao, `Mesh coverage ${c.pct}%: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)`) : ''}</Folder>
+<Folder><name>AO</name>${s.ao.length >= 3 ? poly('AO', 'ao', s.ao, c.rated ? `Predicted mesh coverage ${c.pct}%: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)` : 'Mesh coverage not rated (no current data)') : ''}</Folder>
 <Folder><name>Jammers</name>${s.jammers.map((j) => poly(j.id, 'jam', circle(j.lat, j.lon, j.radius_m), `RF jammer, radius ${j.radius_m} m`)).join('')}</Folder>
 <Folder><name>Coverage (marginal, no link, jammed)</name>${cells}</Folder>
 </Document></kml>

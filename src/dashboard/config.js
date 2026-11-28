@@ -83,6 +83,7 @@ export const UI = {
   ageWarnStealthMs: 6500, // ... for static nodes in stealth (they report every 5 s)
   hbWarnMs: 3000,         // source heartbeat: caution when the last message is older than this
   alarmOnDelayMs: 2000,   // a caution must persist this long before it raises an alarm
+  alarmRows: 3,           // alarm rows shown before "+N MORE"
   covDropWarn: 5,         // predicted coverage this many points under the baseline: caution
   covDropBad: 15,         // ... this many: red
   covDropClear: 3,        // alarm clears when the drop is back under this (hysteresis)
