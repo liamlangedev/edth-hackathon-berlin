@@ -2,7 +2,7 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
-**Branch `fusion-all2`:** Der [Arbeitsplan für die stationäre USB-Sensordemo](docs/fusion-all2-plan.md) ist der Einstieg für Latenz, Last, Bench-Hardware und Datenschutz. Das Dashboard ist vorhanden; der Branch startet mit dem Plan, nicht mit neuer Firmware.
+**Branch `fusion-all2`:** Der [Arbeitsplan für die stationäre USB-Sensordemo](docs/fusion-all2-plan.md) ist der Einstieg für Latenz, Last, Bench-Hardware und Datenschutz. Das Dashboard ist vorhanden; der Branch startet mit dem Plan, nicht mit neuer Firmware. Der Softwareteil von Abschnitt 2 ist umgesetzt: [Lasttest mit Sollzeit, Startverzug und Fristquote](docs/nachweise/lasttest-fusion-all2-sollzeit.md) (synthetisch, 100 und 1.000 Kennungen, je drei Wiederholungen; bei 50 angebotenen Events/s 100 % innerhalb von 250 ms, bei 150/s 99,98–100 %, keine fehlenden IDs). Ein echter USB-Eingang, Strommessung und die geschützte Exportübergabe stehen noch aus.
 
 **Hardware / embedded developer:** Start with the [English task README](docs/hardware-embedded-README.md) for the confirmed firmware baseline, modular sensors, battery-powered prototypes and the software handover.
 

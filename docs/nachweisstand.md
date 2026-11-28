@@ -6,9 +6,9 @@ Ausgangsstand `aab4c7b` (Branch `fusion-all`, sauber, keine lokale Datenbank im 
 
 | Prüfung | Ergebnis |
 |---|---|
-| `python -m unittest discover -s src -p "test_*.py"` | 72 Tests OK (7 bisherige Servertests unverändert, 15 Windtests, 50 neue Abnahmetests in `src/test_platform.py`) |
+| `python -m unittest discover -s src -p "test_*.py"` | 72 Tests OK beim Stand von `fusion-all`; auf `fusion-all2` **93** Tests OK (zusätzlich 21 für Sollzeitmessung, Fristquote, Datenalter und Fehlerpfad in `src/test_measurement.py`) |
 | `node --test src/test_capture.cjs` | 11 Tests OK (Zeilenteilung, CC1101-Parser, Zustellung) |
-| `python src/loadtest.py …` | Berichte in [nachweise/](nachweise/) |
+| `python src/loadtest.py …` | Berichte in [nachweise/](nachweise/); Sollzeitmessung: [lasttest-fusion-all2-sollzeit.md](nachweise/lasttest-fusion-all2-sollzeit.md) |
 | Browser (headless Chrome, Puppeteer, Port ≠ 8765, Temp-DB, Testlauf) | 76 von 78 skriptgesteuerten Prüfungen bestanden; die zwei Abweichungen waren Fehler im Prüfskript (Leerzeichen im Textvergleich; erwartete „Failed to load resource“-Meldungen aus den absichtlichen Offline-/409-/400-Fällen). Keine JS-Ausnahmen. Zusätzlich eigene Sichtprüfung von Übersicht, Karte und Hinweisen |
 
 ## Je Phase
@@ -75,10 +75,32 @@ Zwei Befunde aus dem Lasttest wurden behoben: Ein 1.000-Stationen-Sollbestand pa
 
 **Offen:** Liste-gegen-Karte-Versuch und echter Lauf (Protokolle in [vergleichsversuch.md](vergleichsversuch.md)). Fremdsoftware ist mit CC1101 nicht praktisch vergleichbar (LoRa-basiert), Schreibtischprüfung dokumentiert.
 
+### Phase 8b · Sollzeit, Fristquote und Datenalter (`fusion-all2`, 28.11.2026)
+
+Der Lasttest misst nicht mehr nur die HTTP-Antwort ab tatsächlichem Beginn, sondern eine geplante Sollzeit je Ereignis auf einer monotonen Uhr. Startverzug, Bestätigung und Sollzeit sind getrennt; die Fristquote teilt die rechtzeitigen IDs durch **alle angebotenen**. Zustände: `confirmed`, `failed`, `not-started` — keine ID verschwindet aus der Statistik. `storedAt` des Dienstes bleibt bewusst unbenutzt, weil es vor der Schreibtransaktion gesetzt wird.
+
+| Profil (Linux, 8 CPUs, Python 3.12.3, 4 Worker, je 3 × 60 s, DB je Lauf neu) | Ergebnis |
+|---|---|
+| 100 Stationen, 50/s | 9.000/9.000 bestätigt und gespeichert, 0 fehlend, **100 % in 250 ms**, Start p95 0,2 ms, ACK p95 9,6–9,8 ms |
+| 100 Stationen, 150/s | 27.000/27.000, 0 fehlend, **99,98 % in 250 ms**, ACK p95 9,1–11,2 ms, Sollzeit max bis 0,55 s |
+| 1.000 Stationen, 50/s | 9.000/9.000, 0 fehlend, **100 % in 250 ms**, ACK p95 9,1–9,8 ms, Zusammenfassung 0,80–0,82 s |
+| 1.000 Stationen, 150/s | 27.000/27.000, 0 fehlend, **99,98–100 % in 250 ms**, ACK p95 8,5–11,4 ms |
+| 1.000 Stationen, 150/s, Schübe à 25 | 27.000/27.000, 0 fehlend, **99,66–99,82 % in 250 ms**, Startverzug p95 86–90 ms, Sollzeit p95 112–117 ms |
+
+Weitere Befunde:
+
+- **Datenalter:** Kanäle ohne brauchbare Quellzeit erscheinen als `time-unknown` mit `ageS = null` und werden nicht als 0 s gezählt (`test_undated_channel_shows_unknown_age_instead_of_zero`). Nach dem Nachlauf gemessenes Alter der datierten Kanäle: p50 3,0 s / p95 3,9 s (100 Kennungen) und p50 12,1 s / p95 21,1 s (1.000 Kennungen bei 50/s).
+- **Mengen:** rund 257 B je Ereignis, bei 150/s etwa 38,7 kB/s angeboten und 32,7 kB/s gespeichert; Export 4,45 MiB in 1,3–1,9 s, Import 2,2–2,4 s, Zusammenfassung über 9.000 Ereignisse rund 1,0 s.
+- **Fehlerpfad (Tests, nicht am Live-Aufbau):** verlorene Antwort nach erfolgreicher Speicherung und temporärer Schreibfehler ergeben mit derselben `captureId` genau eine Zeile; eine nicht verfügbare Datenbank antwortet 503 und speichert nichts; eine offene Zustellung bleibt als `failed` sichtbar, bis der Wiederholungsversuch sie bestätigt.
+- **Warteschlange:** FIFO, Latest-Value, Round Robin und DRR sind nur **simuliert** verglichen. FIFO verliert eine leise Quelle hinter einem Schub aus der Frist, RR/DRR nicht; die Messung am Dienst zeigt aber keine Schieflage zwischen Stationen, deshalb wurde `app.js` nicht geändert.
+- **Grenzen:** Loopback-HTTP ohne Browser, USB, Sensor oder Funk; Hintergrundlast des Rechners nicht kontrolliert; Simulationsblöcke sind Rechenmodelle. Bericht: [nachweise/lasttest-fusion-all2-sollzeit.md](nachweise/lasttest-fusion-all2-sollzeit.md).
+
+**Offen:** echter USB-Eingang mit Lücke und Wiederanlauf, Strommessung, Kaltwechsel, geschützte Exportübergabe, Prüfung durch eine zweite Person ([Arbeitsplan](fusion-all2-plan.md#0--stand-der-umsetzung-28112026)).
+
 ## Bekannte Grenzen
 
 - Der Import lädt die Datei vollständig in den Speicher (Grenze 512 MiB). Ein Tagesexport braucht etwa das Fünffache seiner Größe an Arbeitsspeicher.
-- Über 117 Ereignisse/s schafft der Dienst auf diesem Laptop nicht (ein Schreibvorgang pro HTTP-Anfrage).
+- Über 117 Ereignisse/s schaffte der Dienst auf dem Windows-Laptop des ersten Laufs nicht (ein Schreibvorgang pro HTTP-Anfrage). Auf Linux hielt der Sollzeit-Lasttest 150 angebotene/s ohne fehlende IDs; das ist kein Beleg für andere Rechner, andere Ereignisgrößen oder Dauerlast.
 - Die erste Zusammenfassung eines großen Laufs nach dem Dienststart dauert länger (1,8 s bei 144.000 Ereignissen). Danach wird inkrementell gerechnet. Rückblicke auf frühere Zeitpunkte rechnen immer vollständig.
 - Projektion der Karte ist für einen Versuchsbereich ausgelegt, nicht für kontinentale Ausschnitte.
 - Teile der Servertexte sind englisch (Winddrift-Annahme aus `wind.py`).

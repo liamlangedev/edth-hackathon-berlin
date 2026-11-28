@@ -4,6 +4,32 @@
 
 **Grenze:** Stationärer Prüfstand und synthetische Eingaben für den Laptopdienst. Keine Änderungen an Funkfirmware, Sendeleistung, Antennenleistung oder Ausbringung. Keine Drohnensteuerung, Mesh-Einsatzplanung, Störfestigkeitsversuche über Funk oder Reichweiten-/Skalierungsbehauptungen über ein Funknetz. Berichte über Starlink und einzelne Kriegseinsätze sind keine Nachweise für diesen Aufbau. Das ist ein Plan, noch keine Implementierung.
 
+## 0 · Stand der Umsetzung (28.11.2026)
+
+Umgesetzt ist der Softwareteil von Abschnitt 2 und der Vergleich aus Abschnitt 3. Alles davon ist **synthetisch am Laptopdienst auf Loopback** gemessen. Abschnitte 4 und 5 brauchen Tischhardware bzw. eine zweite Person und bleiben offen.
+
+| Aufgabe | Stand | Wo / Nachweis |
+|---|---|---|
+| Zeitachse je ID unabhängig von freien Workern, Ergebniszustand je ID | umgesetzt | `src/measurement.py` (`schedule`, `outcome`, `summarize`) |
+| Startverzug, HTTP-Bestätigung, Sollzeit bis Bestätigung getrennt messen | umgesetzt, `time.perf_counter_ns()` | `src/measurement.py`, `src/loadtest.py` |
+| Fristquote mit Nenner = **alle angebotenen** IDs, Quantile p50/p95/p99/max | umgesetzt | `summarize()`, Berichtstabellen |
+| Nachlauf, Sollbestand gegen gespeicherte IDs, offene/fehlende/verspätete IDs | umgesetzt | `src/loadtest.py` (`--drain`, `store_check`) |
+| Wiederholungen, Matrix 100/1.000 Kennungen × 50/150/s | gelaufen, je drei Wiederholungen | [Bericht](nachweise/lasttest-fusion-all2-sollzeit.md) |
+| gleichmäßig gegen kurze Schübe, gleiche IDs und Gesamtmenge | gelaufen (1.000/150/s, drei Wiederholungen) | dito |
+| Ereignisgröße, angebotene und gespeicherte Byte/s | umgesetzt | dito |
+| Datenalter im Dashboard: ohne brauchbare Quellzeit `unbekannt` statt 0 ms | geprüft | `test_undated_channel_shows_unknown_age_instead_of_zero` |
+| Fehlerpfad: Timeout nach Speicherung, temporärer Schreibfehler, DB nicht verfügbar, gleiche `captureId` ohne Doppelspeicherung | umgesetzt, 21 Tests | `src/test_measurement.py` (`FaultTests`) |
+| fairer Vergleich FIFO / Latest-Value / Round Robin / Deficit Round Robin | simuliert, Entscheidung dokumentiert | Simulationsblock im Bericht |
+| echter USB-Eingang, gezogene Leitung, Wiederanlauf, Export | **offen** — keine Hardware angeschlossen | Abschnitt 4 |
+| Strommessung, Kaltwechsel, geschützte Exportübergabe | **offen** — braucht Tischaufbau bzw. zweite Person | Abschnitte 4 und 5 |
+
+**Befund (nur Software):** Bei 50 angebotenen Events/s lag jede angebotene ID in allen sechs Läufen (100 und 1.000 Kennungen, je drei Wiederholungen) innerhalb von 250 ms ab Sollzeit und war nach dem Nachlauf gespeichert. Bei 150/s kamen 99,98–100 % innerhalb der Frist an, ebenfalls ohne fehlende IDs. Kurze Schübe derselben Menge erhöhen den **Startverzug** (p95 rund 86–90 ms) und die Sollzeit (p95 rund 112–117 ms), nicht die Zahl der Verluste (99,66–99,82 % in der Frist). Der alte Wert `HTTP-p95 8,7 ms` war eine Antwortzeit ab tatsächlichem Beginn und enthielt den Warteschlangen-Anteil nicht.
+
+**Entscheidung zur Warteschlange:** Die Messung zeigt keine Schieflage zwischen Stationen (Fristquote je Station mindestens 88,89 % bei 150/s, 100 % bei 50/s; die Abweichungen entstehen in den ersten Requests eines Laufs). Deshalb bleibt FIFO in `app.js` **unverändert**; Round Robin und DRR bleiben simuliert ([Bericht](nachweise/lasttest-fusion-all2-sollzeit.md#faire-warteschlange-simulation)). Latest-Value ist der erste Kandidat, falls die Anzeige zum Engpass wird: im Modell verdrängt keine ältere undatierte Aktualisierung einen jüngeren datierten Zustand, weil nur der jüngste Wert je Kanal gerendert wird, während Rohjournal und Export vollständig bleiben.
+
+**Nicht getan:** Firmware, Antenne, Sendeleistung, Drohnensteuerung, Funk-Hochleistungsmodi, Anti-Jamming, neue Hardware. Ohne echten USB-Eingang bleibt die Demo eine Softwaredemo.
+
+
 ## 1 · Was schon da ist — und was die Zahlen bedeuten
 
 | Nachweis | Befund | Daraus folgt **nicht** |
@@ -12,6 +38,7 @@
 | `fusion-all` (`03dbbe2`), Basis für diesen Branch | Offline-Laptopdashboard mit USB-Parser für beide dokumentierten Formate, SQLite, Stationsstatus, Protokoll, Export/Replay. `REQUEST …` belegt am Tisch den unmittelbaren Eingang an der Basis; `value` ist Uptime, nicht Schallpegel oder UTC. | Dass der konkrete Aufbau hier angeschlossen, Ende-zu-Ende vermessen oder eine fehlende Messung nachgewiesen wurde. |
 | [Vorhandener Lastbericht](nachweise/lasttest-1000-stationen.md) | Windows, 1.000 synthetische Stationskennungen, Ziel 150 Events/s, 60 s, 8 Worker: 9.000/9.000 gespeichert, ca. 117/s erreicht, HTTP-p95 201 ms. | 117/s als allgemeine Grenze für SQLite, die Laptopplattform oder den Funk. |
 | Lokaler Kurztest auf demselben Code | Linux, 1.000 synthetische Stationskennungen, Ziel 150 Events/s, 8 s, 4 Worker: 1.200/1.200 gespeichert, ca. 150/s erreicht, HTTP-p95 8,7 ms, max. 25,3 ms. 72 Python- und 13 Node-Tests bestanden; für Node war ein temporärer `python`-Alias auf `python3` nötig. | Direkter A/B-Vergleich mit Windows, Langzeitstabilität oder Latenz ab Sensor. Beide bisherigen HTTP-p95-Werte schließen Warteschlange vor dem eigentlichen Request aus. |
+| [Neuer Sollzeit-Lasttest](nachweise/lasttest-fusion-all2-sollzeit.md) (`fusion-all2`, 28.11.2026) | Linux, 100 und 1.000 Kennungen, 50 und 150 angebotene Events/s, je drei Wiederholungen à 60 s: bei 50/s 100 % innerhalb von 250 ms ab Sollzeit, bei 150/s 99,98–100 %, jeweils 0 fehlende IDs, Startverzug p95 ≤ 0,3 ms. | Funkkapazität, Sensor- oder Browserlatenz. 150/s ist ein Messpunkt dieses Laptops, keine Zusage. |
 
 ## 2 · P0: Latenz messbar und berechenbarer machen
 
@@ -40,7 +67,15 @@ python3 src/loadtest.py --stations 1000 --rate 150 --duration 60 --workers 4
 3. **Vorschlag für eine erste Demo-Schwelle**, kein gemessener Wert: bei 50 angebotenen Events/s mindestens 99 % innerhalb von 250 ms ab Sollzeit und nach dem Nachlauf keine fehlenden IDs im normalen Lauf. 150/s ist zunächst ein Messpunkt, keine Zusage. Wenn die Baseline scheitert, den Befund festhalten, nicht nachträglich Kennzahlen wechseln.
 4. Einen lokalen Fehlertest ergänzen: künstlichen Timeout nach erfolgreicher Speicherung und temporären Schreibfehler nachstellen. Dieselbe `captureId` wiederverwenden; am Ende keine doppelte Speicherung, offene Zustellung sichtbar. Keine Fehler in einer laufenden Teamerfassung injizieren.
 
-**Dateien:** `src/loadtest.py`, neue isolierte Messlogik-Tests im `src/`-Testbestand und ein Bericht unter `docs/nachweise/`. Bericht je Profil: Commit, Rechner/OS/Python, Worker, DB neu/vorbefüllt, Profil und Wiederholung, angeboten/gestartet/bestätigt/gespeichert/fehlend, Fristquote, Quantile, maximale Rückstandsdauer. Test mit absichtlich blockiertem Worker: Startverzug wächst, auch wenn die HTTP-Antwort schnell bleibt.
+**Dateien:** `src/loadtest.py`, neue isolierte Messlogik-Tests im `src/`-Testbestand und ein Bericht unter `docs/nachweise/`.
+
+**Umgesetzt:** Messlogik in `src/measurement.py` (Zeitachse, Zustände, Quantile, Datenalter, Warteschlangenvergleich), Lasttest in `src/loadtest.py` (`--matrix`, `--repeat`, `--pattern burst`, `--deadline-ms`, `--drain`, `--retry`, `--prefill`), Tests in `src/test_measurement.py`, Bericht [nachweise/lasttest-fusion-all2-sollzeit.md](nachweise/lasttest-fusion-all2-sollzeit.md).
+
+```bash
+python3 src/loadtest.py --matrix --repeat 3 --duration 60 --workers 4 --burst-compare \
+  --report docs/nachweise/lasttest-fusion-all2-sollzeit.md
+python3 -m unittest discover -s src -p "test_*.py"
+``` Bericht je Profil: Commit, Rechner/OS/Python, Worker, DB neu/vorbefüllt, Profil und Wiederholung, angeboten/gestartet/bestätigt/gespeichert/fehlend, Fristquote, Quantile, maximale Rückstandsdauer. Test mit absichtlich blockiertem Worker: Startverzug wächst, auch wenn die HTTP-Antwort schnell bleibt.
 
 ## 3 · P0/P1: Fairness statt pauschaler Priorität
 
@@ -54,6 +89,8 @@ Eine Priorität pro Gerät ist keine dumme Idee, aber hier die falsche Standarda
 | Kleine Sammeltransaktionen | Nur für die lokale DB, wenn Messung tatsächlich Schreibwartezeit als Engpass zeigt. SQLite serialisiert Schreibtransaktionen. | Nicht zusammen mit UI-Änderungen testen. ACK erst nach Commit; Fehler des ganzen Batches, Wiederholung und stabile IDs ausdrücklich prüfen. Keine unbeschränkte Queue. |
 
 Bei Überlast keine stillen Verluste im Journal. UI-Zusammenfassung und Journal getrennt halten. Fehlerpfad in `capture.js` und `app.js` beobachten, bevor wir die Leseschleife umbauen. **Abnahme:** Dieselbe Lastspur mit und ohne Änderung; eine Änderung bleibt nur, wenn sie den benannten Engpass verbessert, die Fehlermeldungen nicht verschlechtert und alle bisherigen Parser-, Export- und Replay-Tests bestehen.
+
+**Simulierter Vergleich (28.11.2026, kein Messwert am Dienst):** Bei einer lauten Quelle (60 Ereignisse je 40-ms-Schub) und einer leisen Quelle direkt dahinter verliert FIFO die leise Quelle vollständig aus der Frist (0 %), während Round Robin und DRR sie im nächsten Zug bedienen (100 %). Latest-Value bleibt in der Frist und legt 6.960 Zwischenwerte zusammen. Die Quantumgröße begrenzt die Wartezeit: 1.000 B und 2.000 B reichten für die 20-ms-Frist, 4.000 B nicht mehr. Das ist ein Rechenmodell der Ansichtswarteschlange, keine Messung — deshalb bleibt der Code unverändert.
 
 ## 4 · P0/P1: Tischhardware, Energie und Akkuwechsel
 
@@ -84,6 +121,8 @@ Bei Überlast keine stillen Verluste im Journal. UI-Zusammenfassung und Journal 
 | **3 · Optional** | Hardware + Demo-Verantwortliche | Strom-/Kaltwechselmessung und geschützte Exportübergabe demonstrieren, falls der gemessene Nutzen den Aufwand rechtfertigt. |
 
 **Demo fertig**, wenn wir einen echten, nachvollziehbaren Eingang, eine sichtbar unterbrochene und wiederaufgenommene Aufnahme sowie einen separat beschrifteten synthetischen Lastlauf zeigen können. Ein zweites Teammitglied kann anhand der Dokumentation dieselben Schritte wiederholen. Ohne realen Eingang bleibt die Demo ausdrücklich eine Softwaredemo.
+
+**Stand (28.11.2026):** Zeile 1 Software ist erledigt ([Bericht](nachweise/lasttest-fusion-all2-sollzeit.md)); Zeile 1 Hardware ist offen, weil kein Aufbau angeschlossen ist. Zeilen 2 und 3 sind offen: Sie setzen einen gemessenen Engpass bzw. eine zweite Person am Tisch voraus. Zeile 1 Hardware lässt sich nach Abschnitt 4 ohne Codeänderung nachholen.
 
 ### Quellen für die Entscheidungen
 
