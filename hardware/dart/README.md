@@ -1,5 +1,7 @@
 # Dart – Gehäuse-Prototyp für einen Sensorknoten (ESP32 + CC1101 + GPS)
 
+> **Status: nicht Teil der Hackathon-Demo.** Ein Abwurf aus großer Höhe ist in Berlin ohne Genehmigung nicht erlaubt, und laut eigener Simulation fällt das Teil ohne Bremsschirm mit rund 77 m/s. Nicht drucken oder testen, bis das Team das ausdrücklich entschieden hat. Reproduzierbarkeits-Befunde: [docs/software-cad-review.md](../../docs/software-cad-review.md), Abschnitt C1/C2.
+
 Stand: erster Prototyp, **noch nicht gedruckt und nicht getestet**. Alle Platinen- und Servomaße sind Annahmen.
 Das Design weicht vom Tischgehäuse in `docs/mechanics-plan.md` (Branch `jan-mechanics`) ab; welche Variante gilt, muss das Team entscheiden.
 
