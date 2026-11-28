@@ -130,6 +130,10 @@ Der Startverzug wächst, während die HTTP-Bestätigung schnell bleibt — die S
 
 Bei FIFO wartet die leise Quelle hinter dem gesamten Schub der lauten und wird verspätet. Round Robin und Deficit Round Robin bedienen sie im nächsten Zug; beim Zusammenlegen bleibt nur der jeweils jüngste Wert je Kanal sichtbar. Die Größe des Quantums bestimmt, wie lange eine leise Quelle höchstens warten muss — 4.000 B reichten hier nicht mehr für die Frist.
 
+## Im Dashboard
+
+Derselbe Lauf landet mit `--publish http://127.0.0.1:8765` als Artefakt in der Datenbank (Schema 3, Tabelle `measurements`) und erscheint im Tab **Messung** des Dashboards: Kennzahlen (Fristquote, gespeichert/angeboten, fehlende IDs, Startverzug, ACK, Sollzeit, Datenalter), eine Zeile je Lauf mit Urteil, dazu die beiden Simulationsblöcke. Fehlt ein Artefakt, nennt der Tab den Befehl statt Zahlen. Die Anzeige ist Teil des Laptopdienstes, keine Messung der Browserdarstellung.
+
 ## Offene Zustellung (Fehlerpfad)
 
 Ein künstlicher Timeout nach erfolgreicher Speicherung und ein temporärer Schreibfehler werden in `src/test_measurement.py` nachgestellt: dieselbe `captureId` wird wiederverwendet, am Ende steht genau eine gespeicherte Zeile, und eine offene Zustellung bleibt als solche sichtbar. Keine Fehler werden in eine laufende Teamerfassung injiziert.

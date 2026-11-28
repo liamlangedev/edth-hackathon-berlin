@@ -6,8 +6,8 @@ Ausgangsstand `aab4c7b` (Branch `fusion-all`, sauber, keine lokale Datenbank im 
 
 | Prüfung | Ergebnis |
 |---|---|
-| `python -m unittest discover -s src -p "test_*.py"` | 72 Tests OK beim Stand von `fusion-all`; auf `fusion-all2` **93** Tests OK (zusätzlich 21 für Sollzeitmessung, Fristquote, Datenalter und Fehlerpfad in `src/test_measurement.py`) |
-| `node --test src/test_capture.cjs` | 11 Tests OK (Zeilenteilung, CC1101-Parser, Zustellung) |
+| `python -m unittest discover -s src -p "test_*.py"` | 72 Tests OK beim Stand von `fusion-all`; auf `fusion-all2` **98** Tests OK (26 zusätzlich: Sollzeitmessung, Fristquote, Datenalter, Fehlerpfad und Messartefakt-API in `src/test_measurement.py`) |
+| `node --test src/test_capture.cjs src/test_measurement_ui.cjs` | 13 + **8** Tests OK (Zeilenteilung, CC1101-Parser, Zustellung; Urteil, Summen und Datenalter der Messansicht) |
 | `python src/loadtest.py …` | Berichte in [nachweise/](nachweise/); Sollzeitmessung: [lasttest-fusion-all2-sollzeit.md](nachweise/lasttest-fusion-all2-sollzeit.md) |
 | Browser (headless Chrome, Puppeteer, Port ≠ 8765, Temp-DB, Testlauf) | 76 von 78 skriptgesteuerten Prüfungen bestanden; die zwei Abweichungen waren Fehler im Prüfskript (Leerzeichen im Textvergleich; erwartete „Failed to load resource“-Meldungen aus den absichtlichen Offline-/409-/400-Fällen). Keine JS-Ausnahmen. Zusätzlich eigene Sichtprüfung von Übersicht, Karte und Hinweisen |
 
@@ -93,7 +93,8 @@ Weitere Befunde:
 - **Mengen:** rund 257 B je Ereignis, bei 150/s etwa 38,7 kB/s angeboten und 32,7 kB/s gespeichert; Export 4,45 MiB in 1,3–1,9 s, Import 2,2–2,4 s, Zusammenfassung über 9.000 Ereignisse rund 1,0 s.
 - **Fehlerpfad (Tests, nicht am Live-Aufbau):** verlorene Antwort nach erfolgreicher Speicherung und temporärer Schreibfehler ergeben mit derselben `captureId` genau eine Zeile; eine nicht verfügbare Datenbank antwortet 503 und speichert nichts; eine offene Zustellung bleibt als `failed` sichtbar, bis der Wiederholungsversuch sie bestätigt.
 - **Warteschlange:** FIFO, Latest-Value, Round Robin und DRR sind nur **simuliert** verglichen. FIFO verliert eine leise Quelle hinter einem Schub aus der Frist, RR/DRR nicht; die Messung am Dienst zeigt aber keine Schieflage zwischen Stationen, deshalb wurde `app.js` nicht geändert.
-- **Grenzen:** Loopback-HTTP ohne Browser, USB, Sensor oder Funk; Hintergrundlast des Rechners nicht kontrolliert; Simulationsblöcke sind Rechenmodelle. Bericht: [nachweise/lasttest-fusion-all2-sollzeit.md](nachweise/lasttest-fusion-all2-sollzeit.md).
+- **Im Dashboard:** Tab **Messung** zeigt den zuletzt veröffentlichten Lauf (Kennzahlen, Lauftabelle mit Urteil je Profil, Datenalter, beide Simulationsblöcke) mit der Kennzeichnung `SYNTHETISCH`. Quelle ist das Artefakt aus `POST /api/measurements` (Schema 3, Tabelle `measurements`); `loadtest.py --publish http://127.0.0.1:8765` schreibt es. Fehlt ein Artefakt, nennt der Tab den Befehl statt Zahlen zu erfinden. Nachweis: `MeasurementApiTests` (5 Tests: speichern/lesen/Neustart, Ablehnung ungültiger und zu großer Artefakte, Publish aus dem Lasttest, Migration Schema 2 → 3) und `src/test_measurement_ui.cjs` (8 Node-Tests für Urteil, Summen, unbekanntes Alter).
+- **Grenzen:** Loopback-HTTP ohne Browser-Latenzmessung, USB, Sensor oder Funk; Hintergrundlast des Rechners nicht kontrolliert; Simulationsblöcke sind Rechenmodelle. Bericht: [nachweise/lasttest-fusion-all2-sollzeit.md](nachweise/lasttest-fusion-all2-sollzeit.md).
 
 **Offen:** echter USB-Eingang mit Lücke und Wiederanlauf, Strommessung, Kaltwechsel, geschützte Exportübergabe, Prüfung durch eine zweite Person ([Arbeitsplan](fusion-all2-plan.md#0--stand-der-umsetzung-28112026)).
 

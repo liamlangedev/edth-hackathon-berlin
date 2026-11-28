@@ -7,6 +7,7 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/capture.js"></script>
+    <script defer src="/measurement.js"></script>
     <script defer src="/map.js"></script>
     <script defer src="/app.js"></script>
   </head>
@@ -48,6 +49,7 @@
       <button type="button" data-tab="ergebnis">Ergebnis</button>
       <button type="button" data-tab="lauf">Lauf</button>
       <button type="button" data-tab="aufgaben">Aufgaben</button>
+      <button type="button" data-tab="messung">Messung</button>
       <button type="button" data-tab="uebergabe">Übergabe</button>
     </nav>
 
@@ -348,6 +350,10 @@
             <div id="workItems"></div>
           </section>
         </div>
+      </section>
+
+      <section id="tab-messung" class="tab" hidden>
+        <div id="measurement"></div>
       </section>
 
       <section id="tab-uebergabe" class="tab" hidden>

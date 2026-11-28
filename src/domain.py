@@ -152,6 +152,76 @@ def validate_capabilities(event):
             optional_text(channel.get("meaning"), "channel.meaning", 400)
 
 
+MEASUREMENT_KINDS = ("loadtest",)
+
+
+def _count(item, name, minimum=0):
+    value = item.get(name)
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return value
+
+
+def _rate(item, name):
+    value = item.get(name)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or not 0 <= value <= 100:
+        raise ValueError(f"{name} must be a finite percentage between 0 and 100")
+    return float(value)
+
+
+def validate_measurement(item):
+    """A measurement artifact (synthetic load test) for the dashboard.
+
+    Only the fields the report and the UI display are checked: counts, the deadline
+    hit rate as a percentage and the planned target rate. Narrative text stays free
+    form, unknown extra fields are kept, so a newer load test can add detail without
+    breaking an older dashboard.
+    """
+    if not isinstance(item, dict):
+        raise ValueError("measurement must be an object")
+    if item.get("kind") not in MEASUREMENT_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(MEASUREMENT_KINDS)}")
+    require_text(item.get("label"), "label", 200)
+    optional_text(item.get("commit"), "commit", 80)
+    if item.get("device") is not None and not isinstance(item["device"], dict):
+        raise ValueError("device must be an object")
+    parameters = item.get("parameters")
+    if not isinstance(parameters, dict):
+        raise ValueError("parameters must be an object")
+    for key in ("deadlineMs", "durationS", "drainS"):
+        if parameters.get(key) is not None:
+            finite_number(parameters[key], f"parameters.{key}")
+    runs = item.get("runs")
+    if not isinstance(runs, list) or not 1 <= len(runs) <= 200:
+        raise ValueError("runs must be a list with 1-200 entries")
+    for run in runs:
+        if not isinstance(run, dict):
+            raise ValueError("Each run must be an object")
+        require_text(run.get("profile"), "run.profile", 120)
+        _count(run, "repeat", 1)
+        if run.get("pattern") not in ("even", "burst"):
+            raise ValueError("run.pattern must be even or burst")
+        capture = run.get("capture")
+        if not isinstance(capture, dict):
+            raise ValueError("run.capture must be an object")
+        for key in ("offered", "confirmed", "started", "failed", "notStarted", "inTime", "late"):
+            _count(capture, key) if key in capture else None
+        _rate(capture, "hitRatePct")
+        store_block = run.get("store")
+        if not isinstance(store_block, dict):
+            raise ValueError("run.store must be an object")
+        _count(store_block, "stored")
+        _count(store_block, "missingIds")
+        if run.get("freshness") is not None and not isinstance(run["freshness"], dict):
+            raise ValueError("run.freshness must be an object")
+        if run.get("verdict") is not None:
+            optional_text(run["verdict"], "run.verdict", 60)
+    if item.get("simulation") is not None and not isinstance(item["simulation"], dict):
+        raise ValueError("simulation must be an object")
+    return item
+
+
 def validate_event(event):
     """Validate a source event (without capture envelope fields)."""
     if not isinstance(event, dict):

@@ -27,6 +27,7 @@ import loadtest
 import measurement as measurement
 from domain import iso
 from server import Handler, ThreadingHTTPServer
+from contextlib import closing
 from store import Store
 
 NS = measurement.NS
@@ -334,6 +335,99 @@ class FaultTests(ServiceHarness):
         self.assertEqual(channel["freshness"], "time-unknown")
         result = loadtest.freshness(state)
         self.assertEqual((result["dated"], result["unknown"]), (0, 1), "unknown is counted, not aged as 0 s")
+
+
+def measurement_payload(**overrides):
+    payload = {
+        "kind": "loadtest",
+        "label": "SYNTHETISCH — Softwarelast des Laptopdienstes, kein Funk- oder Hardwarenachweis",
+        "commit": "7771503",
+        "device": {"platform": "Linux", "processor": "x86_64", "python": "3.12.3", "cpus": 8},
+        "parameters": {"durationS": 60.0, "workers": 4, "deadlineMs": 250.0, "drainS": 2.0, "repeat": 1},
+        "runs": [{"profile": "100 Stationen, 50/s", "repeat": 1, "pattern": "even", "verdict": "erfüllt",
+                  "capture": {"offered": 3000, "started": 3000, "confirmed": 3000, "failed": 0,
+                              "notStarted": 0, "inTime": 3000, "late": 0, "hitRatePct": 100.0,
+                              "maxBacklogMs": 63.4, "startDelayMs": {"p95": 0.2}, "ackMs": {"p95": 9.8},
+                              "sojournMs": {"p95": 9.9}},
+                  "store": {"stored": 3000, "missingIds": 0},
+                  "freshness": {"channels": 100, "dated": 100, "unknown": 0, "missing": 0, "stale": 0,
+                                "ageS": {"p50": 3.05, "p95": 3.95}}}],
+        "simulation": {"blockedWorker": {"label": "SIMULATION", "free": {"ackP95Ms": 5.0, "maxBacklogMs": 0.0,
+                                                                       "hitRatePct": 100.0, "late": 0},
+                                         "blocked": {"ackP95Ms": 5.0, "maxBacklogMs": 1000.0,
+                                                     "hitRatePct": 24.5, "late": 151}}},
+    }
+    payload.update(overrides)
+    return payload
+
+
+class MeasurementApiTests(ServiceHarness):
+    def test_published_measurement_is_stored_readable_and_survives_restart(self):
+        body = measurement_payload()
+        status, saved = post(self.base + "/api/measurements", body)
+        self.assertEqual(status, 201)
+        self.assertEqual(saved["kind"], "loadtest")
+        listed = json.loads(urllib.request.urlopen(self.base + "/api/measurements", timeout=10).read())
+        self.assertEqual(len(listed["measurements"]), 1)
+        stored = listed["measurements"][0]
+        self.assertEqual(stored["measurement"]["runs"][0]["capture"]["hitRatePct"], 100.0)
+        self.assertEqual(stored["label"], body["label"])
+        state = json.loads(urllib.request.urlopen(self.base + "/api/state", timeout=10).read())
+        self.assertEqual(state["measurement"]["id"], saved["id"])
+        self.assertNotIn("payload", state["measurement"], "the polled state stays small")
+        # a second Store on the same file is the restart: the artifact is in SQLite
+        reopened = Store(self.store.path)
+        self.assertEqual(reopened.measurements()[0]["id"], saved["id"])
+        self.assertEqual(reopened.latest_measurement()["label"], body["label"])
+
+    def test_invalid_measurement_is_rejected_and_stores_nothing(self):
+        for broken in (
+            {"kind": "other", "label": "x", "parameters": {}, "runs": []},
+            {"kind": "loadtest", "label": "x", "parameters": {}, "runs": []},
+            {"kind": "loadtest", "label": "x", "parameters": {},
+             "runs": [{"profile": "p", "repeat": 1, "pattern": "even", "capture": {"hitRatePct": 101.0},
+                       "store": {"stored": 1, "missingIds": 0}}]},
+            {"kind": "loadtest", "label": "x", "parameters": {},
+             "runs": [{"profile": "p", "repeat": 1, "pattern": "even", "capture": {"hitRatePct": 100.0},
+                       "store": {"stored": 1, "missingIds": -1}}]},
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                post(self.base + "/api/measurements", broken)
+            self.assertEqual(caught.exception.code, 400, broken)
+        self.assertEqual(self.store.measurements(), [], "a rejected artifact leaves no row")
+
+    def test_oversized_measurement_is_refused(self):
+        oversized = measurement_payload(label="x" * 200)
+        oversized["filler"] = "y" * (1024 * 1024 + 10)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            post(self.base + "/api/measurements", oversized)
+        self.assertEqual(caught.exception.code, 413)
+        self.assertEqual(self.store.measurements(), [])
+
+    def test_a_run_can_publish_its_result_to_the_dashboard(self):
+        cfg = loadtest.argparse.Namespace(stations=10, rate=50.0, duration=0.3, workers=2,
+                                         deadline_ms=250.0, pattern="even", burst=5, drain=0.4,
+                                         retry=False, timeout=10.0)
+        result = loadtest.measure_profile(cfg, (10, 50.0), 1, "even")
+        saved = loadtest.publish(self.base, [result])
+        self.assertEqual(saved["kind"], "loadtest")
+        listed = self.store.measurements()
+        self.assertEqual(len(listed), 1)
+        run = listed[0]["measurement"]["runs"][0]
+        self.assertEqual(run["profile"], "10 Stationen, 50/s")
+        self.assertEqual(run["store"]["missingIds"], 0)
+        self.assertIn("blockedWorker", listed[0]["measurement"]["simulation"])
+        self.assertIn("fairness", listed[0]["measurement"]["simulation"])
+
+    def test_schema_two_database_gets_the_measurement_table(self):
+        with closing(sqlite3.connect(self.store.path)) as db, db:
+            db.execute("DROP TABLE measurements")
+            db.execute("INSERT OR REPLACE INTO schema_meta(key,value) VALUES('schemaVersion','2')")
+        upgraded = Store(self.store.path)
+        self.assertEqual(upgraded.schema_version(), 3)
+        self.assertEqual(upgraded.migration_report["from"], 2)
+        saved = upgraded.save_measurement(measurement_payload())
+        self.assertEqual(upgraded.measurements()[0]["id"], saved["id"])
 
 
 class LoadTestRunTests(ServiceHarness):

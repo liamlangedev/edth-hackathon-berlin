@@ -20,6 +20,7 @@ Umgesetzt ist der Softwareteil von Abschnitt 2 und der Vergleich aus Abschnitt 3
 | Datenalter im Dashboard: ohne brauchbare Quellzeit `unbekannt` statt 0 ms | geprüft | `test_undated_channel_shows_unknown_age_instead_of_zero` |
 | Fehlerpfad: Timeout nach Speicherung, temporärer Schreibfehler, DB nicht verfügbar, gleiche `captureId` ohne Doppelspeicherung | umgesetzt, 21 Tests | `src/test_measurement.py` (`FaultTests`) |
 | fairer Vergleich FIFO / Latest-Value / Round Robin / Deficit Round Robin | simuliert, Entscheidung dokumentiert | Simulationsblock im Bericht |
+| Messergebnis im Dashboard sichtbar (Fristquote, Startverzug, ACK, Sollzeit, Datenalter, Simulationen) | umgesetzt | `POST/GET /api/measurements`, `src/static/measurement.js`, Tab „Messung“, `loadtest.py --publish` |
 | echter USB-Eingang, gezogene Leitung, Wiederanlauf, Export | **offen** — keine Hardware angeschlossen | Abschnitt 4 |
 | Strommessung, Kaltwechsel, geschützte Exportübergabe | **offen** — braucht Tischaufbau bzw. zweite Person | Abschnitte 4 und 5 |
 

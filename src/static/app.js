@@ -68,7 +68,7 @@
     "link-historical": "Verbindung nur historisch belegt",
   };
   const MODE = { live: "LIVE", test: "TEST", archive: "ARCHIV", historical: "ARCHIV" };
-  const TABS = ["uebersicht", "karte", "hinweise", "protokoll", "ergebnis", "lauf", "aufgaben", "uebergabe"];
+  const TABS = ["uebersicht", "karte", "hinweise", "protokoll", "ergebnis", "lauf", "aufgaben", "messung", "uebergabe"];
   const readOnly = (run) => !run || run.mode === "archive" || run.mode === "historical";
 
   function store(key, value) {
@@ -92,6 +92,7 @@
   const W = { items: [], editing: null, history: {}, loaded: false };
   const D = { runs: [], current: null, busy: false };
   const H = { markdown: "", runId: null, createdMs: 0 };
+  const M = { items: [], loaded: false, error: "" };
   const cap = { state: "idle", port: null, reader: null, session: null, client: null, stats: null, aliveTimer: null, note: "", userStop: false, endReason: null, runName: "" };
   let map = null;
   let pollSeq = 0;
@@ -261,6 +262,7 @@
       }
       if (S.tab === "protokoll") checkJournal();
       if (S.tab === "aufgaben" && S.polls % 5 === 0) loadWork();
+      if (S.tab === "messung" && S.polls % 5 === 0) loadMeasurements();
     } finally {
       setTimeout(pollLoop, 2000);
     }
@@ -278,6 +280,7 @@
     if (S.tab === "karte") renderMapTab();
     if (S.tab === "hinweise") renderHints();
     if (S.tab === "ergebnis") renderResult();
+    if (S.tab === "messung") renderMeasurement();
     if (S.tab === "lauf") renderRunTab();
     tick();
   }
@@ -1623,6 +1626,139 @@
     }
   }
 
+  // ------------------------------------------------------------------ measurement
+  const MV = () => window.MeshMeasurement;
+
+  async function loadMeasurements() {
+    try {
+      const data = await api("/api/measurements?limit=10", { timeout: 8000 });
+      M.items = data.measurements || [];
+      M.error = "";
+      M.loaded = true;
+    } catch (error) {
+      M.error = error.message;
+      M.loaded = true;
+    }
+    if (S.tab === "messung") renderMeasurement();
+  }
+
+  function measurementTable(payload) {
+    const rows = (payload.runs || []).map((run) => {
+      const c = run.capture || {};
+      const s = run.store || {};
+      const badgeBlock = MV().verdictBadge(run);
+      return `<tr>
+        <td>${h(run.profile || "?")}</td>
+        <td>${h(run.repeat)}</td>
+        <td>${h(run.pattern === "burst" ? "Schübe" : "gleichmäßig")}</td>
+        <td>${h(c.offered)}</td>
+        <td>${h(c.confirmed)}</td>
+        <td>${h(s.stored)}</td>
+        <td>${h(s.missingIds)}</td>
+        <td>${h(MV().pct(c.hitRatePct))} %</td>
+        <td>${h(MV().ms(c.startDelayMs && c.startDelayMs.p95))}</td>
+        <td>${h(MV().ms(c.ackMs && c.ackMs.p95))}</td>
+        <td>${h(MV().ms(c.sojournMs && c.sojournMs.p95))}</td>
+        <td>${badge(badgeBlock.cls, badgeBlock.label)}</td>
+      </tr>`;
+    });
+    return `<div class="tableWrap"><table>
+      <thead><tr><th>Profil</th><th>Wdh.</th><th>Muster</th><th>angeboten</th><th>bestätigt</th>
+      <th>gespeichert</th><th>fehlend</th><th>Fristquote</th><th>Start p95 ms</th><th>ACK p95 ms</th>
+      <th>Sollzeit p95 ms</th><th>Urteil</th></tr></thead>
+      <tbody>${rows.join("")}</tbody></table></div>`;
+  }
+
+  function simulationBlocks(payload) {
+    const sim = payload.simulation || {};
+    const parts = [];
+    const worker = sim.blockedWorker;
+    if (worker && worker.free && worker.blocked) {
+      parts.push(`<h2>Blockierter Worker (Simulation)</h2>
+        <p class="muted">${h(worker.label || "Simulation")}</p>
+        <div class="tableWrap"><table><thead><tr><th>Fall</th><th>ACK p95 (ms)</th>
+        <th>max. Startverzug (ms)</th><th>Fristquote</th><th>verspätet</th></tr></thead><tbody>
+        <tr><td>kein Block</td><td>${h(MV().ms(worker.free.ackP95Ms))}</td><td>${h(MV().ms(worker.free.maxBacklogMs))}</td>
+        <td>${h(MV().pct(worker.free.hitRatePct))} %</td><td>${h(worker.free.late)}</td></tr>
+        <tr><td>ein Worker blockiert</td><td>${h(MV().ms(worker.blocked.ackP95Ms))}</td><td>${h(MV().ms(worker.blocked.maxBacklogMs))}</td>
+        <td>${h(MV().pct(worker.blocked.hitRatePct))} %</td><td>${h(worker.blocked.late)}</td></tr>
+        </tbody></table></div>`);
+    }
+    const fair = sim.fairness;
+    if (fair && Array.isArray(fair.rows)) {
+      const rows = fair.rows.map((row) => `<tr><td>${h(row.policy)}</td><td>${h(row.quantumBytes)}</td>
+        <td>${h(MV().pct(row.hitRatePct))} %</td><td>${h(MV().ms(row.queueLatencyMs && row.queueLatencyMs.p95))}</td>
+        <td>${h(MV().pct(row.sources && row.sources.laut && row.sources.laut.hitRatePct))} %</td>
+        <td>${h(MV().pct(row.sources && row.sources.leise && row.sources.leise.hitRatePct))} %</td>
+        <td>${h(row.dropped)}</td></tr>`).join("");
+      parts.push(`<h2>Faire Warteschlange (Simulation)</h2>
+        <p class="muted">${h(fair.label || "Simulation")}</p>
+        <div class="tableWrap"><table><thead><tr><th>Verfahren</th><th>Quantum (B)</th>
+        <th>Fristquote</th><th>p95 Wartezeit (ms)</th><th>laut</th><th>leise</th><th>zusammengelegt</th>
+        </tr></thead><tbody>${rows}</tbody></table></div>`);
+    }
+    return parts.join("");
+  }
+
+  function renderMeasurement() {
+    const target = $("measurement");
+    if (!target) return;
+    if (M.error) return patch(target, `<section class="panel"><h2>Messung</h2><p class="warnText">${h(M.error)}</p></section>`);
+    if (!M.loaded) return patch(target, '<p class="empty">Lade Messungen …</p>');
+    if (!M.items.length) {
+      return patch(target, `<section class="panel">
+        <h2>Messung</h2>
+        <p class="empty">Noch kein Messergebnis hinterlegt. Der synthetische Lasttest schreibt seinen Lauf hierher:</p>
+        <pre class="cmd">python3 src/loadtest.py --matrix --repeat 3 --duration 60 --workers 4 \
+  --publish http://127.0.0.1:8765</pre>
+        <p class="muted">Gemessen werden Startverzug, HTTP-Bestätigung und Sollzeit ab geplanter Zeit auf einer monotonen Uhr.
+        Das ist Softwarelast am Laptop, kein Funk-, Sensor- oder Hardwarenachweis.</p>
+      </section>`);
+    }
+    const item = M.items[0];
+    const payload = item.measurement || {};
+    const block = MV().summarize(payload);
+    const device = payload.device || {};
+    const parameters = payload.parameters || {};
+    const ages = block.channels
+      ? `<div class="figure"><strong>${h(MV().ms(block.ageP95))} s</strong><span>Datenalter p95 der angezeigten Kanäle</span></div>`
+      : "";
+    const html = `
+      <section class="panel">
+        <div class="panelHead"><h2>Messung #${h(item.id)}</h2><span class="badge seen">SYNTHETISCH</span></div>
+        <p class="muted">${h(payload.label || item.label || "")} · ${h(MV().issuedAgo(item.createdAt, (S.summary ? S.summary.serverTime + (Date.now() - S.fetchedMs) / 1000 : Date.now() / 1000) * 1000))}
+          · Commit <code>${h(payload.commit || "unbekannt")}</code></p>
+        <p class="warnText">Softwarelast auf Loopback. Kein Funk, kein Sensor, keine Reichweite und keine Anzeigelatenz gemessen.</p>
+        <div class="resultGrid">
+          <div class="figure"><strong>${h(MV().pct(block.minHitRatePct))} %</strong><span>schlechtester Lauf in der Frist (${h(MV().ms(block.deadlineMs))} ms)</span></div>
+          <div class="figure"><strong class="nowrap">${h(MV().count(block.stored))} / ${h(MV().count(block.offered))}</strong><span>gespeichert / angeboten</span></div>
+          <div class="figure"><strong>${h(block.missingIds)}</strong><span>fehlende IDs nach dem Nachlauf</span></div>
+          <div class="figure"><strong>${h(MV().ms(block.maxStartShownP95))} ms</strong><span>Startverzug p95 (worst case)</span></div>
+          <div class="figure"><strong>${h(MV().ms(block.maxAckP95))} ms</strong><span>HTTP-Bestätigung p95</span></div>
+          <div class="figure"><strong>${h(MV().ms(block.maxSojournP95))} ms</strong><span>Sollzeit bis Bestätigung p95</span></div>
+          ${ages}
+        </div>
+        <dl class="kv">
+          <dt>Läufe</dt><dd>${h(block.runs)} · ${h(block.verdicts.met)} erfüllt, ${h(block.verdicts.failed)} nicht erfüllt, ${h(block.verdicts.point)} Messpunkte</dd>
+          <dt>Profile</dt><dd>${h(block.profiles.join(" · "))}</dd>
+          <dt>Muster</dt><dd>${h(block.patterns.map((p) => (p === "burst" ? "Schübe" : "gleichmäßig")).join(", "))}</dd>
+          <dt>Parameter</dt><dd>${h(parameters.durationS)} s Messfenster, ${h(parameters.workers)} Worker, Frist ${h(parameters.deadlineMs)} ms, Nachlauf ${h(parameters.drainS)} s</dd>
+          <dt>Gerät</dt><dd>${h(device.platform || "unbekannt")}, ${h(device.cpus)} CPUs, Python ${h(device.python || "?")}</dd>
+          <dt>Datenalter</dt><dd>${h(block.dated)} Kanäle mit Quellzeit, ${h(block.unknownAge)} ohne (unbekannt), ${h(block.missingValues)} ohne Wert, ${h(block.staleValues)} veraltet</dd>
+          <dt>Demo-Schwelle</dt><dd>bei ${h(MV().THRESHOLD_RATE)} Events/s mindestens ${h(MV().THRESHOLD_HIT_PCT)} % in der Frist und keine fehlende ID</dd>
+        </dl>
+        <h2>Läufe</h2>
+        ${measurementTable(payload)}
+      </section>
+      ${simulationBlocks(payload) ? `<section class="panel">${simulationBlocks(payload)}</section>` : ""}
+      ${M.items.length > 1 ? `<section class="panel"><h2>Frühere Messungen</h2>
+        <div class="tableWrap"><table><thead><tr><th>#</th><th>Zeit</th><th>Bezeichnung</th><th>Läufe</th></tr></thead><tbody>
+        ${M.items.slice(1).map((old) => `<tr><td>${h(old.id)}</td><td>${h(clock(old.createdAt))}</td>
+          <td>${h(old.label)}</td><td>${h((old.measurement && old.measurement.runs || []).length)}</td></tr>`).join("")}
+        </tbody></table></div></section>` : ""}`;
+    patch(target, html);
+  }
+
   // ------------------------------------------------------------------ handover
   function markdownToHTML(markdown) {
     const inline = (text) => h(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
@@ -1834,6 +1970,7 @@
       loadWork();
     }
     if (S.tab === "uebergabe" && H.runId !== S.runId) loadHandover();
+    if (S.tab === "messung" && !M.loaded) loadMeasurements();
     if (S.tab === "karte" && map) map.render();
   }
 

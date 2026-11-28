@@ -14,7 +14,7 @@ from pathlib import Path
 
 import domain
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 ALIVE_GRACE_S = 10.0
 SESSION_EXPIRY_S = 15.0
 HOST_CLOCK_SKEW_S = 3600.0
@@ -174,6 +174,9 @@ class Store:
                 id INTEGER PRIMARY KEY, created REAL NOT NULL, request TEXT NOT NULL,
                 result TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS measurements (
+                id INTEGER PRIMARY KEY, created REAL NOT NULL, kind TEXT NOT NULL,
+                label TEXT NOT NULL, payload TEXT NOT NULL);
         """
         for statement in script.split(";"):
             if statement.strip():
@@ -980,6 +983,37 @@ class Store:
         if roles:
             lines += ["", "## Rollen", ""] + [f"- {r['name']}: {r.get('person') or 'offen'}" for r in roles]
         return {"markdown": "\n".join(lines) + "\n", "summary": state, "openWork": work}
+
+
+    # -------------------------------------------------------------- measurements
+    def save_measurement(self, item, now=None):
+        """Store one measurement artifact (synthetic load test, later others).
+
+        The payload is validated by :func:`domain.validate_measurement` and kept as
+        JSON; nothing here interprets the numbers, so the dashboard and the report
+        cannot drift apart.
+        """
+        domain.validate_measurement(item)
+        created = now if now is not None else time.time()
+        payload = json.dumps(item, ensure_ascii=False, allow_nan=False)
+        with closing(self.connect()) as db:
+            mid = db.execute("INSERT INTO measurements(created,kind,label,payload) VALUES(?,?,?,?)",
+                             (created, item["kind"], item["label"], payload)).lastrowid
+        return {"id": mid, "createdAt": created, "kind": item["kind"], "label": item["label"]}
+
+    def measurements(self, limit=20):
+        limit = max(1, min(100, int(limit)))
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT id, created, kind, label, payload FROM measurements "
+                              "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [{"id": r[0], "createdAt": r[1], "kind": r[2], "label": r[3],
+                 "measurement": json.loads(r[4])} for r in rows]
+
+    def latest_measurement(self):
+        """Metadata of the newest measurement only (no payload) for the polled state."""
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT id, created, kind, label FROM measurements ORDER BY id DESC LIMIT 1").fetchone()
+        return None if not row else {"id": row[0], "createdAt": row[1], "kind": row[2], "label": row[3]}
 
 
 def is_finite(value):

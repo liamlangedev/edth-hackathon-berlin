@@ -1384,3 +1384,17 @@ dialog::backdrop {
     padding: 0;
   }
 }
+
+pre.cmd {
+  background: #eef2f5;
+  border-left: 3px solid var(--teal);
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  margin: 8px 0 12px;
+}
+
+.figure strong.nowrap {
+  white-space: nowrap;
+  font-size: 1.35rem;
+}

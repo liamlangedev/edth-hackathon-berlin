@@ -422,6 +422,39 @@ def verdict(result, threshold_rate=50.0):
     return "Messpunkt (keine Zusage)"
 
 
+def publish_payload(results):
+    """The compact artifact the dashboard shows; the markdown report keeps the detail."""
+    first = results[0]
+    keep = ("offered", "started", "confirmed", "failed", "notStarted", "inTime", "late",
+            "deadlineMs", "hitRatePct", "maxBacklogMs", "startDelayMs", "ackMs", "sojournMs", "bytes")
+    return {
+        "kind": "loadtest",
+        "label": LABEL,
+        "commit": first["commit"],
+        "device": first["device"],
+        "parameters": {"durationS": first["parameters"]["durationS"],
+                       "workers": first["parameters"]["workers"],
+                       "deadlineMs": first["parameters"]["deadlineMs"],
+                       "drainS": first["parameters"]["drainS"],
+                       "repeat": max(result["repeat"] for result in results)},
+        "runs": [{"profile": result["profile"], "repeat": result["repeat"], "pattern": result["pattern"],
+                  "capture": {key: result["capture"][key] for key in keep},
+                  "store": result["store"], "retry": result["retry"],
+                  "freshness": result["freshness"], "verdict": verdict(result)}
+                 for result in results],
+        "simulation": {"blockedWorker": blocked_worker_simulation(), "fairness": fairness_simulation()},
+    }
+
+
+def publish(url, results):
+    """Send the measurement to the dashboard so the numbers are visible in the UI."""
+    status, body = post(url.rstrip("/") + "/api/measurements",
+                        json.dumps(publish_payload(results), ensure_ascii=False).encode(), timeout=30.0)
+    if status not in (200, 201):
+        raise ConnectionError(f"dashboard rejected the measurement: HTTP {status} {body}")
+    return body
+
+
 def render_report(results, args):
     device_row = results[0]["device"]
     repeats = f"je {args.repeat} Wiederholung" + ("en" if args.repeat > 1 else "")
@@ -596,6 +629,8 @@ def main():
     parser.add_argument("--matrix", action="store_true",
                         help="run the four profiles of the plan with --repeat repeats each")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--publish", metavar="URL",
+                        help="post the result to a running dashboard, e.g. http://127.0.0.1:8765")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be at least 1")
@@ -615,6 +650,9 @@ def main():
 
     for result in results:
         print(json.dumps(result, indent=1, ensure_ascii=False))
+    if args.publish:
+        saved = publish(args.publish, results)
+        print(f"\nMessung im Dashboard: #{saved['id']} ({saved['label']})", file=sys.stderr)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(render_report(results, args), encoding="utf-8")

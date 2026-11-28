@@ -22,12 +22,14 @@ DEFAULT_PROFILE = "wind-forecast-sample.json"
 BODY_LIMIT = 65536
 CONFIG_BODY_LIMIT = 4 * 1024 * 1024
 IMPORT_LIMIT = 512 * 1024 * 1024
+MEASUREMENT_LIMIT = 1024 * 1024
 PROFILE_DISTANCE_WARNING_M = 50_000.0
 
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
           "/map.js": ("map.js", "text/javascript; charset=utf-8"),
+          "/measurement.js": ("measurement.js", "text/javascript; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8")}
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
@@ -129,7 +131,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/state":
                 return self.respond(200, {"events": self.store.events(2000), "work": self.store.work(),
-                                          "serverTime": time.time(), "windowLimit": 2000})
+                                          "serverTime": time.time(), "windowLimit": 2000,
+                                          "measurement": self.store.latest_measurement()})
+            if path == "/api/measurements":
+                return self.respond(200, {"measurements": self.store.measurements(int(q("limit", 20)))})
             if path == "/api/export":
                 return self.respond(200, {"schemaVersion": 1, "exportedAt": time.time(),
                                           "events": self.store.events(), "work": self.store.work()})
@@ -214,7 +219,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/import":
                 return self.import_upload(length)
             # run configurations list up to 5,000 expected stations and need more room
-            limit = CONFIG_BODY_LIMIT if path == "/api/runs" or re.fullmatch(r"/api/runs/\d+/config", path) else BODY_LIMIT
+            if path == "/api/measurements":
+                limit = MEASUREMENT_LIMIT
+            elif path == "/api/runs" or re.fullmatch(r"/api/runs/\d+/config", path):
+                limit = CONFIG_BODY_LIMIT
+            else:
+                limit = BODY_LIMIT
             if not 0 < length <= limit:
                 return self.respond(413, {"error": f"Body must contain 1–{limit} bytes"})
             payload = json.loads(self.rfile.read(length))
@@ -229,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(201, self.drift_run(payload))
             if path == "/api/runs":
                 return self.respond(201, self.store.create_run(payload))
+            if path == "/api/measurements":
+                return self.respond(201, self.store.save_measurement(payload))
             if path == "/api/sessions":
                 return self.respond(201, self.store.start_session(payload))
             if path == "/api/positions":
