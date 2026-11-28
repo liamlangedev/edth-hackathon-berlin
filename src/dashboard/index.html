@@ -12,9 +12,10 @@
   <span class="brand">MESH C2</span>
   <span id="sector"></span>
   <span id="srcTag" class="tag">SIM</span>
+  <span id="hb" title="Time since the last message from the data source"></span>
   <span id="net"></span>
   <span class="grow"></span>
-  <span class="toggles">
+  <span class="toggles" id="scenario">
     <span class="lbl">SCENARIO</span>
     <button type="button" data-cond="starlinkOff" title="Starlink is down: all data runs over the radio mesh">STARLINK OFF</button>
     <button type="button" data-cond="gpsJam" class="caution" title="GPS is jammed: UAV positions are estimated from mesh signal strength">GPS JAMMED</button>
@@ -29,7 +30,7 @@
     <button type="button" id="btnDeploy" class="primary" title="Send a unit to a point on the map">DEPLOY <kbd>D</kbd></button>
     <button type="button" id="btnAo" title="Draw the area of operations that coverage is measured in">SET AO <kbd>A</kbd></button>
     <span class="grow"></span>
-    <button type="button" id="btnExport" title="Download units, AO and coverage for other tools">EXPORT</button>
+    <button type="button" id="btnExport" aria-haspopup="true" aria-expanded="false" title="Download units, AO and coverage for other tools">EXPORT</button>
     <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">FEED</button>
     <div id="exportMenu" hidden>
       <button type="button" data-fmt="cot">CoT XML <span>TAK / ATAK</span></button>
@@ -42,21 +43,36 @@
     <button type="button" data-layer="links">LINKS</button>
     <button type="button" data-layer="sat" title="Satellite imagery (needs internet); off = plain grid map">SATELLITE</button>
   </nav>
+  <section id="alarms" aria-label="Alarms">
+    <div id="alarmHead"></div>
+    <ul id="alarmList"></ul>
+  </section>
   <div id="unitsHead"></div>
-  <ul id="units"></ul>
+  <ul id="units" aria-label="Units"></ul>
 </aside>
 
 <main>
   <div id="mapwrap">
     <canvas id="map"></canvas>
-    <div id="covstat" class="ov"></div>
+    <div id="covstat" class="ov">
+      <span id="covText"></span>
+      <span class="cells"><i>CELL</i><button type="button" data-cell="250">250 M</button><button type="button" data-cell="500">500 M</button><button type="button" data-cell="1000">1 KM</button></span>
+      <button type="button" id="covInfo" aria-expanded="false" title="How coverage is computed">i</button>
+    </div>
     <div id="covHelp" class="ov" hidden></div>
-    <div id="toolHint" class="ov" hidden><b>SET AO</b><span>CLICK: ADD POINT</span><span>ENTER, DOUBLE-CLICK OR FIRST POINT: CLOSE</span><span>BACKSPACE: UNDO</span><span>ESC: CANCEL</span></div>
+    <div id="toolHint" class="ov" hidden>
+      <b>SET AO</b><span>CLICK: ADD POINT</span><span>ENTER, DOUBLE-CLICK OR FIRST POINT: CLOSE</span><span>BACKSPACE: UNDO</span><span>ESC: CANCEL</span>
+      <span class="brk"></span>
+      <label for="aoMgrs">ADD POINT BY MGRS</label><input id="aoMgrs" type="text" placeholder="UT 6300 6600" autocomplete="off" spellcheck="false">
+      <button type="button" id="aoDone">CLOSE AO</button>
+      <button type="button" id="aoClear" title="Remove the AO; coverage is then not rated">CLEAR AO</button>
+      <span id="aoMsg" role="status"></span>
+    </div>
     <div id="simmark" class="ov">SIMULATED DATA</div>
     <div id="zoom" class="ov">
       <button type="button" data-zoom="in" title="Zoom in">+</button>
       <button type="button" data-zoom="out" title="Zoom out">&minus;</button>
-      <button type="button" data-zoom="fit" title="Fit sector">FIT <kbd>F</kbd></button>
+      <button type="button" data-zoom="fit" title="Fit the AO">FIT <kbd>F</kbd></button>
     </div>
     <div id="cursor" class="ov"></div>
     <div id="attrib"></div>
@@ -70,8 +86,22 @@
     </div>
   </div>
   <div id="bottom">
-    <section id="log"><ol id="logList"></ol></section>
-    <div id="deploy" hidden></div>
+    <section id="log" aria-label="Event log"><ol id="logList"></ol></section>
+    <div id="deploy" hidden>
+      <h2>DEPLOY</h2>
+      <div class="col"><div class="row"><i>UNIT</i><div class="chips" id="dpChips"></div></div></div>
+      <div class="col">
+        <div class="row"><i><label for="dpMgrs">TO</label></i><span><input id="dpMgrs" type="text" placeholder="CLICK MAP OR TYPE MGRS" autocomplete="off" spellcheck="false"> <span id="dpNote" class="dim"></span></span></div>
+        <div class="row"><i>DIST</i><span id="dpDist"></span></div>
+        <div class="row"><i>COV</i><span id="dpCov"></span></div>
+        <div class="row"><i>LINK</i><span id="dpLink"></span></div>
+      </div>
+      <div class="act">
+        <button type="button" id="dpArm" class="arm" hidden>ARM</button>
+        <button type="button" id="dpSend" class="primary" disabled>SEND</button>
+        <button type="button" id="dpCancel">CANCEL <kbd>ESC</kbd></button>
+      </div>
+    </div>
   </div>
 </main>
 <script type="module" src="app.js"></script>

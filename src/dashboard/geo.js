@@ -59,5 +59,27 @@ export function mgrsParts(x, y, digits = 4) {
 export const gridRef = (x, y) => { const m = mgrsParts(x, y); return `${m.sq} ${m.e} ${m.n}`; };
 export const mgrs = (x, y) => { const m = mgrsParts(x, y); return `${m.gzd} ${m.sq} ${m.e} ${m.n}`; };
 
+// Parse an MGRS reference in this sector's zone: "33U UT 7479 7381", "UT 7479 7381", "UT74797381",
+// 1 to 5 digits per axis. Returns local { x, y } (the SW corner of the referenced square) or null.
+export function parseMgrs(text) {
+  const m = /^\s*(?:(\d{1,2})\s*([C-X])\s*)?([A-Z])\s*([A-Z])\s*(\d[\d\s]*)$/i.exec(text || '');
+  if (!m) return null;
+  if (m[1] && +m[1] !== S.zone) return null;
+  const parts = m[5].trim().split(/\s+/);
+  if (parts.length > 2) return null;
+  let [de, dn] = parts;
+  if (!dn) { if (de.length % 2) return null; dn = de.slice(de.length / 2); de = de.slice(0, de.length / 2); }
+  if (de.length !== dn.length || de.length > 5) return null;
+  const col = COLS[S.zone % 3].indexOf(m[3].toUpperCase()), row = ROWS.indexOf(m[4].toUpperCase());
+  if (col < 0 || row < 0) return null;
+  const scale = 10 ** (5 - de.length);
+  const e = (col + 1) * 100000 + +de * scale;
+  // Row letters repeat every 2000 km: take the repetition nearest to the sector.
+  const n100 = (((row - (S.zone % 2 ? 0 : 5)) % 20) + 20) % 20;
+  const cycle = Math.round((S.n0 - n100 * 100000) / 2000000);
+  const n = n100 * 100000 + cycle * 2000000 + +dn * scale;
+  return { x: e - S.e0, y: n - S.n0 };
+}
+
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const inSector = (x, y) => x >= 0 && y >= 0 && x <= S.w && y <= S.h;

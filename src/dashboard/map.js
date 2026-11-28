@@ -18,6 +18,7 @@ const FONT = '"SF Mono","JetBrains Mono",Menlo,Consolas,monospace';
 // Screen padding kept free around the sector in the fitted view (gutters + overlays).
 const PAD = { l: 36, r: 12, t: 42, b: 54 };
 const GUT = { l: 30, b: 18 };   // grid-label gutters, always on screen
+const K_MAX = 0.8;              // closest zoom [px per metre]
 
 export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
   const ctx = canvas.getContext('2d');
@@ -47,7 +48,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   function panBy(dx, dy) { fitted = false; ox += dx; oy += dy; clamp(); changed(); }
   function zoomAt(px, py, f) {
     const w = toWorld(px, py);
-    const nk = Math.max(kFit * 0.5, Math.min(kFit * 16, k * f));
+    const nk = Math.max(kMin(), Math.min(K_MAX, k * f));
     if (nk === k) return;
     fitted = false; k = nk;
     ox = px - w.x * k; oy = py - (S.h - w.y) * k;
@@ -56,7 +57,10 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   function zoomBy(f) { zoomAt((W + GUT.l) / 2, (H - GUT.b) / 2, f); }
   function centerOn(x, y) { fitted = false; ox = (W + GUT.l) / 2 - x * k; oy = (H - GUT.b) / 2 - (S.h - y) * k; clamp(); changed(); }
 
-  const calcFit = () => { kFit = Math.min((W - PAD.l - PAD.r) / (bounds.x1 - bounds.x0), (H - PAD.t - PAD.b) / (bounds.y1 - bounds.y0)); };
+  const fitK = (b) => Math.min((W - PAD.l - PAD.r) / (b.x1 - b.x0), (H - PAD.t - PAD.b) / (b.y1 - b.y0));
+  const calcFit = () => { kFit = Math.min(K_MAX, fitK(bounds)); };
+  // Zooming out always reaches a view of the whole sector, however small the AO is.
+  const kMin = () => Math.min(kFit, fitK({ x0: Math.min(0, bounds.x0), y0: Math.min(0, bounds.y0), x1: Math.max(S.w, bounds.x1), y1: Math.max(S.h, bounds.y1) })) * 0.5;
   function setBounds(b, refit) { bounds = b; if (!W) return; calcFit(); if (refit || fitted) fit(); }
 
   function resize() {
@@ -124,16 +128,19 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   // ---- satellite imagery (Web Mercator tiles warped onto the UTM-aligned view) ----
   const tiles = new Map();
-  let satLoaded = 0, satFailed = 0, redrawQueued = false;
+  let lastOk = 0, lastFail = 0, redrawQueued = false;
   const queueRedraw = () => { if (redrawQueued) return; redrawQueued = true; requestAnimationFrame(() => { redrawQueued = false; if (last) render(last); onView(); }); };
   function getTile(z, x, y, load) {
     const key = `${z}/${x}/${y}`;
     let t = tiles.get(key);
-    if (!t && load) {
-      t = { img: new Image(), ok: false };
-      t.img.onload = () => { t.ok = true; satLoaded++; queueRedraw(); };
-      t.img.onerror = () => { satFailed++; queueRedraw(); };
-      t.img.src = IMAGERY.url(z, x, y);
+    // A failed tile is retried with backoff (2 s, 4 s, ... 60 s), so imagery comes back by itself.
+    if (load && (!t || (t.failed && Date.now() >= t.retryAt))) {
+      const fails = t ? t.fails : 0;
+      t = { img: new Image(), ok: false, failed: false, fails, retryAt: 0 };
+      const rec = t;
+      rec.img.onload = () => { rec.ok = true; rec.fails = 0; lastOk = Date.now(); queueRedraw(); };
+      rec.img.onerror = () => { rec.failed = true; rec.fails++; rec.retryAt = Date.now() + Math.min(60000, 1000 * 2 ** rec.fails); lastFail = Date.now(); queueRedraw(); };
+      rec.img.src = IMAGERY.url(z, x, y);
       tiles.set(key, t);
       if (tiles.size > 600) for (const k of tiles.keys()) { tiles.delete(k); if (tiles.size <= 450) break; }
     }
@@ -146,7 +153,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   function imageryLayer() {
     const mid = toGeo((W / 2 - ox) / k, S.h - (H / 2 - oy) / k);
     const z = Math.max(IMAGERY.minZoom, Math.min(IMAGERY.maxZoom, Math.round(Math.log2(156543.03392 * Math.cos((mid.lat * Math.PI) / 180) * k))));
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, drawn = 0;
     for (const [px, py] of [[0, 0], [W, 0], [0, H], [W, H]]) {
       const w = toWorld(px, py), g = toGeo(w.x, w.y);
       const tx = ((g.lon + 180) / 360) * 2 ** z, ty = ((1 - Math.asinh(Math.tan((g.lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z;
@@ -158,6 +165,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
         let t = getTile(z, tx, ty, true), d = 0;
         while ((!t || !t.ok) && d < 4 && z - d > IMAGERY.minZoom) { d++; t = getTile(z - d, tx >> d, ty >> d, false); }
         if (!t || !t.ok) continue;
+        drawn++;
         const [ax, ay] = tileScreen(tx, ty, z), [bx, by] = tileScreen(tx + 1, ty, z), [cx, cy] = tileScreen(tx, ty + 1, z);
         const n = 256 / 2 ** d, u = (tx - ((tx >> d) << d)) * n, v = (ty - ((ty >> d) << d)) * n;
         ctx.setTransform((dpr * (bx - ax)) / 256, (dpr * (by - ay)) / 256, (dpr * (cx - ax)) / 256, (dpr * (cy - ay)) / 256, dpr * ax, dpr * ay);
@@ -165,10 +173,10 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = `rgba(6,9,10,${IMAGERY.dim})`; ctx.fillRect(0, 0, W, H);
+    if (drawn) { ctx.fillStyle = `rgba(6,9,10,${IMAGERY.dim})`; ctx.fillRect(0, 0, W, H); }
   }
-  // 'ok' once any tile has loaded, 'offline' when requests fail and none has, else 'loading'.
-  const satStatus = () => (satLoaded ? 'ok' : satFailed ? 'offline' : 'loading');
+  // 'offline' while the most recent tile request failed, 'ok' once one has loaded since, else 'loading'.
+  const satStatus = () => (lastFail > lastOk ? 'offline' : lastOk ? 'ok' : 'loading');
 
   function label(txt, x, y, color, size = 11, align = 'left', back = false) {
     ctx.font = `${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
@@ -305,7 +313,9 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     }
   }
 
-  // Management by exception: a healthy link is neutral, only weak (yellow) and lost (red) carry colour.
+  // Management by exception: a healthy link is neutral and solid; weak is yellow and dashed,
+  // lost is red and dotted, so the states differ by pattern as well as by hue.
+  const WEAK_DASH = [7, 4];
   const qColor = (m, path) => (m >= R.goodMargin ? (path ? C.path : C.link) : C.warn);
 
   function linksLayer(sc) {
@@ -313,7 +323,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     if (sc.layers.links) {
       for (const l of sc.links) {
         const a = sc.byId.get(l.a), b = sc.byId.get(l.b);
-        seg(...P(a), ...P(b), qColor(l.margin), 1, [], 0.7);
+        seg(...P(a), ...P(b), qColor(l.margin), 1, l.margin >= R.goodMargin ? [] : WEAK_DASH, 0.7);
       }
     }
     // Lost units: red dashed line from the last relay that heard them.
@@ -322,13 +332,13 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       const a = sc.byId.get(u.via[u.via.length - 2]); if (!a) continue;
       seg(...P(a), ...P(u), C.bad, 1.5, [3, 5]);
     }
-    // Active paths GS -> ... -> UAV (or -> selected unit); dashed while the mesh is only on standby.
+    // Active paths GS -> ... -> UAV (or -> selected unit); dotted while the mesh is only on standby.
     for (const p of sc.paths) {
       for (let i = 1; i < p.ids.length; i++) {
         const a = sc.byId.get(p.ids[i - 1]), b = sc.byId.get(p.ids[i]);
         if (!a || !b) continue;
         const l = linkBetween(a, b, sc.env);
-        seg(...P(a), ...P(b), qColor(l.margin, true), p.sel ? 2.5 : 1.5, sc.meshPrimary ? [] : [7, 5], p.sel ? 1 : 0.85);
+        seg(...P(a), ...P(b), qColor(l.margin, true), p.sel ? 2.5 : 1.5, l.margin < R.goodMargin ? WEAK_DASH : sc.meshPrimary ? [] : [2, 5], p.sel ? 1 : 0.85);
         if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin, true), 10, 'left', true);
       }
     }
@@ -365,7 +375,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   function unitsLayer(sc) {
     for (const u of sc.units) {
       const px = sx(u.x), py = sy(u.y);
-      const lost = u.status === 'LOST';
+      const lost = u.status === 'LOST', stale = u.status === 'STALE';
       if (u.fix === 'MESH' && !lost) {   // position is a trilateration estimate
         ctx.strokeStyle = C.frame; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
         ctx.beginPath(); ctx.arc(px, py, Math.max(u.epe * k, 16), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
@@ -379,8 +389,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
         ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.globalAlpha = 0.7;
         ctx.beginPath(); ctx.arc(px, py, covRadius(u) * k, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       }
-      symbol(u, px, py, { dim: lost });
-      if (u.status !== 'OK') {           // status pip on the frame corner
+      symbol(u, px, py, { dim: lost || stale });
+      if (u.status !== 'OK' && !stale) {  // status pip on the frame corner
         ctx.fillStyle = lost ? C.bad : C.warn; ctx.fillRect(Math.round(px) - 16, Math.round(py) - 13, 6, 6);
         ctx.strokeStyle = C.halo; ctx.lineWidth = 1; ctx.strokeRect(Math.round(px) - 16.5, Math.round(py) - 13.5, 7, 7);
       }
@@ -394,7 +404,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       }
       const col = lost ? C.bad : u.status === 'DEGRADED' ? C.warn : C.text;
       label(u.id, px + 18, py - 5, col, 11, 'left', true);
-      const sub = lost ? 'LOST' : u.fix === 'MESH' ? `EST ±${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') ? `${u.alt}m` : '';
+      const sub = stale ? 'NO DATA' : lost ? 'LOST' : u.fix === 'MESH' ? `EST ±${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') ? `${u.alt}m` : '';
       if (sub) label(sub, px + 18, py + 8, lost ? C.bad : '#8b999c', 9.5, 'left', true);
     }
   }
@@ -406,6 +416,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
       ctx.beginPath(); ctx.moveTo(sx(u.x), sy(u.y)); ctx.lineTo(sx(o.x), sy(o.y)); ctx.stroke(); ctx.setLineDash([]);
       symbol(u, sx(o.x), sy(o.y), { planned: true });
+      if (o.state === 'UNCONFIRMED') label('ORDER UNCONFIRMED — UNIT LOST', sx(o.x) + 18, sy(o.y) - 5, C.warn, 11, 'left', true);
+      else label(`${u.id} ORDER`, sx(o.x) + 18, sy(o.y) - 5, C.accent, 10, 'left', true);
     }
     const d = sc.deploy; if (!d) return;
     const pt = d.pt || d.hover; const u = d.unitId && sc.byId.get(d.unitId);
@@ -429,8 +441,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     last = sc;
     if (!W) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    backdrop(sc.layers.sat && satStatus() !== 'offline');
-    if (sc.layers.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov);
+    backdrop(sc.layers.sat);
+    if (sc.layers.cov && sc.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov);
     gridLayer();
     aoLayer(sc);
     jammerLayer(sc);

@@ -103,7 +103,7 @@ export function toCoTEvents(s, { staleS = 300 } = {}) {
       uid: `${pre}MESHC2.AO`, type: 'u-d-f', time: s.time, staleS, lat: r6(lat), lon: r6(lon), how: 'h-e',
       detail: [...s.ao, s.ao[0]].map(([a, b]) => `<link point="${a},${b}"/>`).join('') +
         `<strokeColor value="-1"/><strokeWeight value="2.0"/><fillColor value="0"/><labels_on value="true"/><contact callsign="${pre}MESH AO"/>` +
-        `<remarks>${xml(`${tag}Predicted mesh coverage ${c.pct}% of AO: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)`)}</remarks>`,
+        `<remarks>${xml(c.total ? `${tag}Predicted mesh coverage ${c.pct}% of AO: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)` : `${tag}Coverage not rated (no data)`)}</remarks>`,
     }) });
   }
   return ev;

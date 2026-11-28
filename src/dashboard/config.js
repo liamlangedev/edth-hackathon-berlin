@@ -77,4 +77,11 @@ export const UI = {
   critBatt: 10,           // [%] fault
   highLoss: 15,           // [%]
   lossWindow: 60,         // packets
+  ageWarnMs: 2000,        // a unit row shows its data age once it is older than this
+  ageWarnStealthMs: 6500, // ... for static nodes in stealth (they report every 5 s)
+  hbWarnMs: 3000,         // source heartbeat: caution when the last message is older than this
+  alarmOnDelayMs: 2000,   // a caution must persist this long before it raises an alarm
+  covDropWarn: 5,         // predicted coverage this many points under the baseline: caution
+  covDropBad: 15,         // ... this many: red
+  covDropClear: 3,        // alarm clears when the drop is back under this (hysteresis)
 };

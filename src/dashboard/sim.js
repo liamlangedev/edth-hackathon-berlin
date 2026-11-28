@@ -3,7 +3,8 @@
 // DATA SOURCE INTERFACE (sim.js and serial.js implement the same thing):
 //   source.on(fn)              subscribe; fn(msg) is called for every inbound message
 //   source.start()             begin delivering messages
-//   source.send(msg)           outbound command, e.g. { typ:'WAYPOINT', dst, seq, lat, lon }
+//   source.send(msg)           outbound command: { typ:'WAYPOINT', dst, seq, lat, lon }  go to a position
+//                                                { typ:'ABORT', dst, seq }               drop the current order, hold / resume route
 //   source.setCondition(k, v)  'starlinkOff' | 'gpsJam' | 'jammer' | 'stealth'  (boolean)
 //   source.sim                 true only for the simulator
 //
@@ -54,9 +55,10 @@ export class SimSource {
   emit(msg) { for (const fn of this.subs) fn(msg); }
   setCondition(k, v) {
     this.cond[k] = v;
-    this.env = { jammers: this.cond.jammer || this.cond.gpsJam ? JAMMERS : [] };
+    this.env = { jammers: this.cond.jammer ? JAMMERS : [] };
   }
   fail(id) { const u = this.byId(id); if (u) u.up = false; }   // test hook: power a node off
+  stop() { clearInterval(this.timer); }                         // test hook: the source goes silent
   byId(id) { return this.units.find((u) => u.id === id); }
 
   start() {
@@ -65,7 +67,7 @@ export class SimSource {
   }
 
   send(msg) {
-    if (msg.typ !== 'WAYPOINT') return;
+    if (msg.typ !== 'WAYPOINT' && msg.typ !== 'ABORT') return;
     setTimeout(() => {
       this.emit({ typ: 'TX', seq: msg.seq });
       this.deliver(msg, 0);
@@ -82,7 +84,7 @@ export class SimSource {
     }
     const rtt = this.rtt(rt.path.length - 1);
     setTimeout(() => {
-      u.target = toLocal(msg.lat, msg.lon);
+      u.target = msg.typ === 'ABORT' ? null : toLocal(msg.lat, msg.lon);
       this.emit({ typ: 'ACK', src: u.id, seq: msg.seq, rtt });
     }, 500 + rtt);
   }
