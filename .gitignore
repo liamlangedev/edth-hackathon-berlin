@@ -29,5 +29,6 @@ build/
 *.ckpt
 *.h5
 data/raw/
+.local/
 *.mp4
 *.zip

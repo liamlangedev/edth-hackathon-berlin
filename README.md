@@ -2,11 +2,30 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
+## Aktuelle Richtung
+
+Ziel ist ein großes, günstiges lokales Mesh, das innerhalb eines Tages bereitgestellt werden kann. Einfache Kommunikations-, Relay- und Sensorstationen, der vorgeschlagene Ausbringungsmechanismus und eine gemeinsame Plattform bilden das Konzept. Zielgröße, Kosten und Nutzen werden mit Mentoren konkretisiert.
+
+Laut Team läuft die CC1101-Verbindung bereits. Die konkrete Firmware und ihre Ausgabe müssen noch in den gemeinsamen Softwarestand übergeben werden. `main` bei `682333d` ist der alte Gerüststand.
+
+- [Produktidee, offene Anforderungen und Mentorenfragen](docs/product-direction.md)
+- [Auftrag an Hardware/Firmware und gemeinsame Schnittstelle](docs/hardware-software-handoff.md)
+
+## Lokales Dashboard starten
+
+```bash
+python3 src/server.py
+```
+
+Unter <http://localhost:8765> öffnen. Enthalten sind USB-Empfang, Rohprotokoll, Sensoransicht, gemeldete Topologie, Export/Replay sowie Aufgaben und Entscheidungen. Die konkrete Hardwareanbindung muss mit dem laufenden Firmwarestand geprüft werden.
+
+[Startanleitung und API](docs/local-platform.md)
+
 ## Project plans
 
-- [`docs/claude-fusion-plan.md`](docs/claude-fusion-plan.md) — proposed roadmap for the real ESP32/CC1101 tabletop platform, dashboard, sensors and verified logs.
+- [`docs/claude-fusion-plan.md`](docs/claude-fusion-plan.md) — erste Software-Etappe mit echten Paketen, Sensoren und Logs.
 - [`docs/branch-map.md`](docs/branch-map.md) — branch/PR inventory, ownership and suggested cleanup sequence. No branches were deleted or merged by this change.
-- [`docs/2025-11-28-offline-lab-testbed-design.md`](docs/2025-11-28-offline-lab-testbed-design.md) — system boundaries and approved demo direction.
+- [`docs/2025-11-28-offline-lab-testbed-design.md`](docs/2025-11-28-offline-lab-testbed-design.md) — historischer Laborentwurf. Die aktuelle Produktidee steht in `product-direction.md`.
 
 ## Software + CAD review
 
@@ -14,11 +33,11 @@ See [`docs/software-cad-review.md`](docs/software-cad-review.md) for the softwar
 
 ## 🎯 Challenge
 
-_To be filled in at kickoff: which track / challenge, the problem statement, and what the judges look for._
+Lokale Kommunikation bei fehlender Infrastruktur mit vielen einfachen, günstigen Stationen ermöglichen. Primäre Nutzergruppe, erster Kommunikationsvorgang und messbare Zielgröße werden im Mentorengespräch konkretisiert.
 
 ## 💡 Our Solution
 
-_What we build, for whom, and why it matters, in three sentences or fewer._
+Kommunikations-, Relay- und Sensorstationen sowie der vorgeschlagene Mechanismus bilden die Hardwareidee. Die Laptop-Plattform erfasst echte Daten, macht empfangene Verbindungen nachvollziehbar und hält Aufgaben und Entscheidungen fest. Das Ziel einer Bereitstellung innerhalb eines Tages ist als überprüfbare Produktannahme dokumentiert.
 
 ## 👥 Team
 
@@ -43,7 +62,8 @@ _What we build, for whom, and why it matters, in three sentences or fewer._
 ```bash
 git clone https://github.com/janburhoffAI/edth-hackathon-berlin.git
 cd edth-hackathon-berlin
-# setup steps follow once the stack is chosen
+git switch fusion-all
+python3 src/server.py
 ```
 
 ## 🤝 How We Work

@@ -1,10 +1,16 @@
-# Claude execution plan — `fusion-all`
+# Erste Software-Etappe — `fusion-all`
+
+**Aktualisierung vom 28. November 2026.** Die [aktuelle Produktidee](product-direction.md) umfasst das große, kostengünstige Mesh, den vorgeschlagenen Mechanismus und die gemeinsame Plattform. Dieser Plan beschreibt die erste Software-Etappe für Datenannahme und Beobachtbarkeit. Die [Hardware-/Software-Übergabe](hardware-software-handoff.md) definiert den nächsten gemeinsamen Anschluss. Laut Team läuft CC1101 bereits, Firmware und Ausgabeformat müssen dem Softwareteil noch vorliegen.
 
 **Purpose:** Build one offline platform that combines real ESP32/CC1101 tabletop nodes, a packet-observability dashboard, actual sensor modules, and recorded bench runs. This is a roadmap, not a claim that these features already exist.
 
-**Read first:** [`2025-11-28-offline-lab-testbed-design.md`](2025-11-28-offline-lab-testbed-design.md). This plan is focused on actual hardware and actual data; no mock nodes or sensor values in the live product.
+**Read first:** [`product-direction.md`](product-direction.md) and [`hardware-software-handoff.md`](hardware-software-handoff.md). This plan is focused on actual hardware and actual data; no mock nodes or sensor values in the live product.
 
 **Scope:** Bench network observability: packets actually received, freshness, parsing, node/link evidence, real connected sensors, logs, and optionally isolated software-only analysis fixtures. It does not cover operational EW/jamming resistance, low observability, field deployment, tactical coverage/placement, targeting, flight or release/drop-off planning. Weather is an independent visualization only; never use it to recommend a route, node location, delivery or deployment.
+
+## Lokaler Implementierungsstand
+
+`src/server.py` und `src/static/` enthalten die erste lauffähige Laptop-Plattform. [Startanleitung und API](local-platform.md) beschreiben USB-Rohzeilenannahme, strukturierte Ereignisse, SQLite, Stations-/Sensoransicht, gemeldete Pfade, Export/Replay und Aufgaben/Entscheidungen. Die Umsetzung deckt Teile von F1, F2, F3 und F5 ab. Die jeweiligen Hardware-Gates bleiben offen, bis der tatsächliche Firmwarestand angeschlossen und geprüft wurde. Die nachfolgenden Checkboxen bezeichnen die ursprünglichen vollständigen Meilensteine.
 
 ## 1. Repo state to reconcile
 
@@ -14,19 +20,18 @@
 |---|---|---|
 | `docs/plan` `4c9d36b` | Historical product/architecture draft | Not a source of implementation truth. Many features/numbers are unimplemented or inconsistent. Do not copy operational/EW claims. |
 | `hardware/build-plan` `47f5286` | CC1101 wiring/BOM/build notes | Hardware owner owns this. Confirm exact modules/boards/pinout before software relies on it. |
-| `hardware/nrf24-pa-lna` `8c45cc9` | Separate nRF experiment | Not the selected radio path. Don't use as CC1101 code or merge its README replacement over CC1101 docs. |
 | `liam/hackathon-progress` `6424e50` | Freshness/provenance ideas | Planning document, not implemented app. |
 | `jan-mechanics` / `feature/dart-enclosure` | Jan's CAD branches | Mechanical ownership stays with Jan; no edits in the software fusion implementation. |
 | `main` `682333d` | Old scaffold | Do not assume current project content lives here. Agree merge base with owners. |
 | `fusion-all` | Product/implementation roadmap | Implement in small PRs only after latest branch reconciliation. |
 
 Integration rules:
-1. Don't blind-merge all branches. `hardware/README.md` differs: the nRF branch replaces CC1101 documentation. Preserve the CC1101 source and keep the nRF test separate if its owner wants it.
+1. Don't blind-merge all branches. Older hardware notes may not match the current kit. Preserve the current hardware owner's ESP32/CC1101 documents and ask before adopting any stale hardware experiment.
 2. Confirm actual ESP32 model, CC1101 module/band, pinout, and packet protocol with hardware owner. The chat inventory is not an audited BOM; don't guess wiring or module configuration.
 3. Jan owns CAD. Do not change or regenerate his CAD/STLs in software tasks.
 4. Pick the runtime stack only after inspecting latest files/tests; document clean offline start and test commands.
 
-## 2. Product definition and truth contract
+## 2. First software milestone and truth contract
 
 Build an **offline network observability platform for real tabletop CC1101 nodes**. It shows actual received packets, parse status, unique IDs where the real protocol provides them, receive time, source freshness, observed packet/path evidence and readings from actual connected sensors. It starts at **`NO DATA / NOT CONNECTED`**, not a fake data stream.
 
@@ -221,6 +226,6 @@ Each review must give file/test references, severity, reproducible finding, acce
 
 ## 10. Claude Code instruction
 
-> Read this plan and `docs/2025-11-28-offline-lab-testbed-design.md`. Fetch latest refs and report SHAs/working tree before coding. Do not merge branches blindly. Hardware owner controls verified CC1101 board/pinout/packet configuration; Jan owns CAD. Implement the real CC1101 tabletop receiver and dashboard using actual received packets, then one controlled forwarding hop if needed. Replay only genuine captured logs; never fabricate live sensor/radio values. Start disconnected if hardware is absent. Keep artificial failure analysis isolated from measured state. Implement one phase per PR with tests/run commands. Do not implement operational drone control, physical route/coverage/placement/drop optimization, jamming/EW resistance/evasion, concealment, targeting, or weather-driven deployment. If asked, stop and request a benign lab scope.
+> Read `docs/product-direction.md`, `docs/hardware-software-handoff.md`, and this first-stage implementation plan. Fetch latest refs and report SHAs/working tree before coding. Do not merge branches blindly. Hardware owner controls verified CC1101 board/pinout/packet configuration; Jan owns CAD. Implement the real CC1101 tabletop receiver and dashboard using actual received packets, then one controlled forwarding hop if needed. Replay only genuine captured logs; never fabricate live sensor/radio values. Start disconnected if hardware is absent. Keep artificial failure analysis isolated from measured state. Implement one phase per PR with tests/run commands. Do not implement operational drone control, physical route/coverage/placement/drop optimization, jamming/EW resistance/evasion, concealment, targeting, or weather-driven deployment. If asked, stop and request a benign lab scope.
 
 At each milestone report changed paths, exact command/tests/results, hardware actually used, provenance mode, assumptions, limits and failures. Never say “works” without running the test.

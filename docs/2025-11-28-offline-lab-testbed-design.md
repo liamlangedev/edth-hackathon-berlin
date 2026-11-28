@@ -1,6 +1,6 @@
 # Offline Network Lab Testbed and Dashboard — Design
 
-**Status:** Draft for operator review
+**Status:** Historischer Laborentwurf. Die aktuelle Produktidee steht in [product-direction.md](product-direction.md). Dieses Dokument beschreibt den damaligen engeren Entwurf.
 **Date:** 2025-11-28
 **Purpose:** Define a safe, executable product direction for the hackathon demo and its non-operational research evolution. This is a design, not evidence that any feature is implemented or validated.
 
