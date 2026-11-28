@@ -16,8 +16,11 @@ const C = {
 const FONT = '"SF Mono","JetBrains Mono",Menlo,Consolas,monospace';
 
 // Screen padding kept free around the sector in the fitted view (gutters + overlays).
-const PAD = { l: 36, r: 12, t: 42, b: 54 };
-const GUT = { l: 30, b: 18 };   // grid-label gutters, always on screen
+const PAD = { l: 46, r: 62, t: 62, b: 72 };
+const GUT = { l: 38, b: 22 };   // grid-label gutters, always on screen (match --gl / --gb in style.css)
+const SYM = 1.3;                // unit symbol scale; 1 = 25 x 17 px frame
+const LBL = 12.5 * SYM + 7;     // label offset to the right of a symbol
+const PICK = 30;                // pick radius [px], sized for touch
 const K_MAX = 0.8;              // closest zoom [px per metre]
 
 export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
@@ -246,7 +249,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       ctx.strokeStyle = C.casing; ctx.lineWidth = 3.5; ctx.stroke();
       ctx.strokeStyle = C.path; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.setLineDash([]); ctx.globalAlpha = 1;
-      if (!d) { const t = sc.ao.reduce((a, p) => (p.y > a.y || (p.y === a.y && p.x < a.x) ? p : a)); label('AO', sx(t.x) + 6, sy(t.y) + 10, C.path, 11, 'left', true); }
+      if (!d) { const t = sc.ao.reduce((a, p) => (p.y > a.y || (p.y === a.y && p.x < a.x) ? p : a)); label('AO', sx(t.x) + 7, sy(t.y) + 12, C.path, 13, 'left', true); }
     }
     if (!d) return;
     const pts = d.hover ? [...d.pts, d.hover] : d.pts;
@@ -269,8 +272,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       ctx.beginPath(); ctx.moveTo(px, py - 13); ctx.lineTo(px + 13, py); ctx.lineTo(px, py + 13); ctx.lineTo(px - 13, py); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.strokeStyle = '#ffd9d5'; ctx.lineWidth = 1.4; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(-7 + px, py + 2); ctx.lineTo(px - 3, py - 3); ctx.lineTo(px, py + 3); ctx.lineTo(px + 3, py - 3); ctx.lineTo(px + 7, py + 2); ctx.stroke();
-      label(j.id, px + 17, py - 5, C.bad, 11, 'left', true);
-      label('JAMMER', px + 17, py + 8, C.bad, 9.5, 'left', true);
+      label(j.id, px + 19, py - 7, C.bad, 13, 'left', true);
+      label('JAMMER', px + 19, py + 9, C.bad, 12, 'left', true);
     }
   }
 
@@ -298,12 +301,12 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, GUT.l, H); ctx.fillRect(0, H - GUT.b, W, GUT.b);
     ctx.strokeStyle = '#2a383f'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(GUT.l + 0.5, 0); ctx.lineTo(GUT.l + 0.5, H - GUT.b + 0.5); ctx.lineTo(W, H - GUT.b + 0.5); ctx.stroke();
-    const every = step === 100 ? 1 : k * 1000 >= 26 ? 1 : k * 1000 >= 13 ? 2 : 5;
+    const every = step === 100 ? 1 : k * 1000 >= 30 ? 1 : k * 1000 >= 15 ? 2 : 5;
     const txt = (v) => (step === 100 ? String(Math.floor(v / 100) % 1000).padStart(3, '0') : String(Math.floor(v / 1000) % 100).padStart(2, '0'));
-    ctx.font = `10px ${FONT}`; ctx.textBaseline = 'middle';
+    ctx.font = `12px ${FONT}`; ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
     for (const e of span(S.e0 + a.x, S.e0 + b.x, step * every)) {
-      const x = sx(e - S.e0); if (x < GUT.l + 10 || x > W - 8) continue;
+      const x = sx(e - S.e0); if (x < GUT.l + 12 || x > W - 10) continue;
       ctx.fillStyle = e % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(e), x, H - GUT.b / 2 + 1);
     }
     ctx.textAlign = 'right';
@@ -339,7 +342,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
         if (!a || !b) continue;
         const l = linkBetween(a, b, sc.env);
         seg(...P(a), ...P(b), qColor(l.margin, true), p.sel ? 2.5 : 1.5, l.margin < R.goodMargin ? WEAK_DASH : sc.meshPrimary ? [] : [2, 5], p.sel ? 1 : 0.85);
-        if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin, true), 10, 'left', true);
+        if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin, true), 12, 'left', true);
       }
     }
   }
@@ -347,23 +350,23 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   // APP-6 style friendly frames: rectangle (ground), arched open-bottom frame (air).
   function symbol(u, px, py, { planned = false, dim = false } = {}) {
     const air = u.role === 'BALLOON' || u.role === 'UAV';
-    ctx.save(); ctx.translate(Math.round(px), Math.round(py));
+    ctx.save(); ctx.translate(Math.round(px), Math.round(py)); ctx.scale(SYM, SYM);
     ctx.globalAlpha = dim ? 0.45 : 1;
-    ctx.lineWidth = 1.5; ctx.strokeStyle = C.frame; ctx.fillStyle = planned ? 'rgba(18,48,63,0.35)' : C.frameFill;
+    ctx.lineWidth = 1.5 / SYM * 1.2; ctx.strokeStyle = C.frame; ctx.fillStyle = planned ? 'rgba(18,48,63,0.35)' : C.frameFill;
     ctx.lineJoin = 'miter';
     if (planned) ctx.setLineDash([4, 3]);
     ctx.beginPath();
     if (air) { ctx.moveTo(-12, 9); ctx.lineTo(-12, -1); ctx.bezierCurveTo(-12, -13, 12, -13, 12, -1); ctx.lineTo(12, 9); }
     else ctx.rect(-12.5, -8.5, 25, 17);
     ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
-    ctx.strokeStyle = C.glyph; ctx.lineWidth = 1.4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = C.glyph; ctx.lineWidth = 1.25; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.beginPath();
     // Icons after MIL-STD-2525D, drawn by hand (approximations, not the standard's vector set).
     if (u.role === 'GS') {           // signal: flash from the upper-left to the lower-right corner
-      ctx.moveTo(-12.5, -8.5); ctx.lineTo(3, 2.5); ctx.lineTo(-3, -2.5); ctx.lineTo(12.5, 8.5);
+      ctx.moveTo(-12.5, -8.5); ctx.lineTo(6, 1.8); ctx.lineTo(-6, -1.8); ctx.lineTo(12.5, 8.5);
     } else if (u.role === 'RELAY') { // radio relay: signal flash through a circle
       ctx.arc(0, 0, 5, 0, Math.PI * 2);
-      ctx.moveTo(-9.5, -6); ctx.lineTo(2.5, 1.8); ctx.lineTo(-2.5, -1.8); ctx.lineTo(9.5, 6);
+      ctx.moveTo(-10.5, -7); ctx.lineTo(4.6, 1.4); ctx.lineTo(-4.6, -1.4); ctx.lineTo(10.5, 7);
     } else if (u.role === 'BALLOON') { // air 110700, tethered lighter than air: envelope, basket, tether
       ctx.ellipse(0, -3.4, 4.4, 3.5, 0, 0, Math.PI * 2);
       ctx.rect(-1.4, 1.2, 2.8, 2.2);
@@ -385,9 +388,9 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
         ctx.beginPath(); ctx.arc(px, py, Math.max(u.epe * k, 16), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
       if (u.spd > 1 && !lost) {          // velocity leader
-        const a = (u.hdg * Math.PI) / 180, len = 14 + Math.min(u.spd, 60) * 0.3;
+        const a = (u.hdg * Math.PI) / 180, len = 14 + Math.min(u.spd, 60) * 0.3, r0 = 12.5 * SYM + 2;
         ctx.strokeStyle = C.frame; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(px + Math.sin(a) * 12, py - Math.cos(a) * 12); ctx.lineTo(px + Math.sin(a) * (12 + len), py - Math.cos(a) * (12 + len)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(px + Math.sin(a) * r0, py - Math.cos(a) * r0); ctx.lineTo(px + Math.sin(a) * (r0 + len), py - Math.cos(a) * (r0 + len)); ctx.stroke();
       }
       if (sc.selId === u.id && ROLES[u.role].relay && !lost) {
         ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.globalAlpha = 0.7;
@@ -397,23 +400,23 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       // Operational condition bar below the frame (2525 style): none = fully capable,
       // yellow = degraded, red = lost. Filled while the alarm is new, outline once acknowledged.
       if (u.status !== 'OK' && !stale) {
-        const bx = Math.round(px) - 12.5, by = Math.round(py) + 11.5;
-        ctx.fillStyle = C.halo; ctx.fillRect(bx - 1, by - 1, 27, 6);
+        const bw = Math.round(25 * SYM), bx = Math.round(px - bw / 2) + 0.5, by = Math.round(py + 8.5 * SYM) + 4.5;
+        ctx.fillStyle = C.halo; ctx.fillRect(bx - 1.5, by - 1.5, bw + 3, 8);
         ctx.strokeStyle = ctx.fillStyle = lost ? C.bad : C.warn; ctx.lineWidth = 1;
-        if (u.known) ctx.strokeRect(bx, by, 25, 4); else ctx.fillRect(bx - 0.5, by - 0.5, 26, 5);
+        if (u.known) ctx.strokeRect(bx, by, bw, 5); else ctx.fillRect(bx - 0.5, by - 0.5, bw + 1, 6);
       }
       if (sc.selId === u.id) {           // selection brackets
         ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5;
-        const bx = 18, by = 15, t = 5; ctx.beginPath();
+        const bx = 12.5 * SYM + 6, by = 8.5 * SYM + (u.status !== 'OK' && !stale ? 14 : 6), t = 6; ctx.beginPath();
         for (const [qx, qy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
           ctx.moveTo(px + qx * bx, py + qy * (by - t)); ctx.lineTo(px + qx * bx, py + qy * by); ctx.lineTo(px + qx * (bx - t), py + qy * by);
         }
         ctx.stroke();
       }
       const col = lost ? C.bad : u.status === 'DEGRADED' ? C.warn : C.text;
-      label(u.id, px + 18, py - 5, col, 11, 'left', true);
+      label(u.id, px + LBL, py - 7, col, 13, 'left', true);
       const sub = stale ? 'NO DATA' : lost ? 'LOST' : u.fix === 'MESH' ? `EST ±${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') ? `${u.alt}m AGL` : '';
-      if (sub) label(sub, px + 18, py + 8, lost ? C.bad : '#8b999c', 9.5, 'left', true);
+      if (sub) label(sub, px + LBL, py + 9, lost ? C.bad : '#a3b0b2', 12, 'left', true);
     }
   }
 
@@ -424,8 +427,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       ctx.strokeStyle = C.accent; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
       ctx.beginPath(); ctx.moveTo(sx(u.x), sy(u.y)); ctx.lineTo(sx(o.x), sy(o.y)); ctx.stroke(); ctx.setLineDash([]);
       symbol(u, sx(o.x), sy(o.y), { planned: true });
-      if (o.state === 'UNCONFIRMED') label('ORDER UNCONFIRMED — UNIT LOST', sx(o.x) + 18, sy(o.y) - 5, C.warn, 11, 'left', true);
-      else label(`${u.id} ORDER`, sx(o.x) + 18, sy(o.y) - 5, C.accent, 10, 'left', true);
+      if (o.state === 'UNCONFIRMED') label('ORDER UNCONFIRMED — UNIT LOST', sx(o.x) + LBL, sy(o.y) - 7, C.warn, 13, 'left', true);
+      else label(`${u.id} ORDER`, sx(o.x) + LBL, sy(o.y) - 7, C.accent, 12, 'left', true);
     }
     const d = sc.deploy; if (!d) return;
     const pt = d.pt || d.hover; const u = d.unitId && sc.byId.get(d.unitId);
@@ -437,12 +440,12 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       if (ROLES[u.role].relay) { ctx.beginPath(); ctx.arc(px, py, covRadius(u) * k, 0, Math.PI * 2); ctx.stroke(); }
       ctx.setLineDash([]);
       symbol(u, px, py, { planned: true });
-      label(`${u.id} PLAN`, px + 18, py - 5, C.accent, 11, 'left', true);
+      label(`${u.id} PLAN`, px + LBL, py - 7, C.accent, 13, 'left', true);
     } else {
       ctx.strokeStyle = C.accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(px - 9, py); ctx.lineTo(px + 9, py); ctx.moveTo(px, py - 9); ctx.lineTo(px, py + 9); ctx.stroke();
     }
-    if (d.pt) { ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.strokeRect(px - 2.5, py + 14.5, 5, 5); }
+    if (d.pt) { ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.strokeRect(px - 3, py + 8.5 * SYM + 6.5, 6, 6); }
   }
 
   function render(sc) {
@@ -461,7 +464,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   }
 
   function pick(px, py, units) {
-    let best = null, bd = 18;
+    let best = null, bd = PICK;
     for (const u of units) { const d = Math.hypot(sx(u.x) - px, sy(u.y) - py); if (d < bd) { bd = d; best = u; } }
     return best;
   }

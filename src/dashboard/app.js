@@ -349,12 +349,13 @@ function renderCov() {
   let h;
   if (!st.ao.length) h = '<span><i>PRED COVERAGE</i><b>AO NOT SET</b></span><span class="dim">DRAW ONE WITH SET AO (A)</span>';
   else if (!c) h = `<span><i>PRED COVERAGE</i><b>NO DATA</b></span><span class="dim">${st.grid.n} CELLS NOT RATED</span>`;
+  // Counts are cells of the AO.
   else {
     const drop = st.covBase == null ? 0 : st.covBase - c.pct, a = alarms.get('cov');
     const cls = a && a.active ? a.sev : '';
     h = `<span><i>PRED COVERAGE</i><b class="big ${cls}">${c.pct}%</b>${cls ? ` <b class="${cls}">▼${drop} FROM ${st.covBase}%</b>` : ''}</span>` +
-      `<span><b>${c.none}</b>/${c.total} CELLS NO LINK</span><span><b>${c.marginal}</b> MARGINAL</span>` +
-      (c.jammed ? `<span><b class="bad">${c.jammed}</b> JAMMED</span>` : '');
+      `<span><i>NO LINK</i><b>${c.none}</b>/${c.total}</span><span><i>MARGINAL</i><b>${c.marginal}</b></span>` +
+      (c.jammed ? `<span><i>JAMMED</i><b class="bad">${c.jammed}</b></span>` : '');
   }
   setHtml($('covText'), h);
   for (const b of $('covstat').querySelectorAll('[data-cell]')) b.setAttribute('aria-pressed', String(+b.dataset.cell === st.cell));
@@ -517,7 +518,7 @@ function renderDeploy() {
     dist = `${(m / 1000).toFixed(1)} km  BRG ${String(Math.round(brg)).padStart(3, '0')}° GRID`;
     if (d.cov && cur) {
       const dc = d.cov.none - cur.none;
-      cov = `${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  NO LINK ${cur.none} → ${d.cov.none} (${dc > 0 ? '+' : dc < 0 ? '−' : ''}${Math.abs(dc)})  GOOD ${cur.good} → ${d.cov.good}`;
+      cov = `${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  NO LINK ${cur.none} → <b class="${dc > 0 ? 'bad' : ''}">${d.cov.none}</b> (${dc > 0 ? '+' : dc < 0 ? '−' : ''}${Math.abs(dc)})`;
     } else cov = `<span class="dim">${ROLES[u.role].relay ? 'NOT RATED' : 'NO CHANGE (END NODE)'}</span>`;
     const r = d.route;
     if (!r) link = '<b class="bad">NO LINK AT POSITION</b>';

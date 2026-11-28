@@ -15,13 +15,6 @@
   <span id="hb" title="Time since the last message from the data source"></span>
   <span id="net"></span>
   <span class="grow"></span>
-  <span class="toggles" id="scenario">
-    <span class="lbl">SCENARIO</span>
-    <button type="button" data-cond="starlinkOff" title="Starlink is down: all data runs over the radio mesh">STARLINK OFF</button>
-    <button type="button" data-cond="gpsJam" class="caution" title="GPS is jammed: UAV positions are estimated from mesh signal strength">GPS JAMMED</button>
-    <button type="button" data-cond="jammer" class="caution" title="A ground jammer degrades reception around it">RF JAMMER</button>
-    <button type="button" data-cond="stealth" title="Radio silence: no beacons, static nodes report only every 5 s">STEALTH</button>
-  </span>
   <span id="utc"></span>
 </header>
 
@@ -49,6 +42,13 @@
   </section>
   <div id="unitsHead"></div>
   <ul id="units" aria-label="Units"></ul>
+  <div id="scenario">
+    <span class="lbl">SIM SCENARIO</span>
+    <button type="button" data-cond="starlinkOff" title="Starlink is down: all data runs over the radio mesh">STARLINK OFF</button>
+    <button type="button" data-cond="gpsJam" class="caution" title="GPS is jammed: UAV positions are estimated from mesh signal strength">GPS JAMMED</button>
+    <button type="button" data-cond="jammer" class="caution" title="A ground jammer degrades reception around it">RF JAMMER</button>
+    <button type="button" data-cond="stealth" title="Radio silence: no beacons, static nodes report only every 5 s">STEALTH</button>
+  </div>
 </aside>
 
 <main>
@@ -72,7 +72,7 @@
     <div id="zoom" class="ov">
       <button type="button" data-zoom="in" title="Zoom in">+</button>
       <button type="button" data-zoom="out" title="Zoom out">&minus;</button>
-      <button type="button" data-zoom="fit" title="Fit the AO">FIT <kbd>F</kbd></button>
+      <button type="button" data-zoom="fit" title="Fit the AO (F)">FIT</button>
     </div>
     <div id="cursor" class="ov"></div>
     <div id="attrib"></div>
