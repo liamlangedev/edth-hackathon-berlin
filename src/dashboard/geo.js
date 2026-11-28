@@ -62,9 +62,12 @@ export const mgrs = (x, y) => { const m = mgrsParts(x, y); return `${m.gzd} ${m.
 // Parse an MGRS reference in this sector's zone: "33U UT 7479 7381", "UT 7479 7381", "UT74797381",
 // 1 to 5 digits per axis. Returns local { x, y } (the SW corner of the referenced square) or null.
 export function parseMgrs(text) {
-  const m = /^\s*(?:(\d{1,2})\s*([C-X])\s*)?([A-Z])\s*([A-Z])\s*(\d[\d\s]*)$/i.exec(text || '');
-  if (!m) return null;
+  // Digits alone ("6364", "6300 6400") mean the 100 km square the sector lies in.
+  const own = mgrsParts(0, 0).sq;
+  const m = /^\s*(?:(\d{1,2})\s*([C-X])\s*)?(?:([A-Z])\s*([A-Z])\s*)?(\d[\d\s]*)$/i.exec(text || '');
+  if (!m || (m[1] && !m[3])) return null;
   if (m[1] && +m[1] !== S.zone) return null;
+  if (!m[3]) { m[3] = own[0]; m[4] = own[1]; }
   const parts = m[5].trim().split(/\s+/);
   if (parts.length > 2) return null;
   let [de, dn] = parts;

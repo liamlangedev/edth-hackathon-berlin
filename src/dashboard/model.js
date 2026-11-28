@@ -152,3 +152,23 @@ export function lostCells(cov, baseCls) {
   for (let i = 0; i < cov.total; i++) if (cov.cls[i] === CLS.NONE && baseCls[i] !== CLS.NONE) n++;
   return n;
 }
+
+// Suggest where to put one relay: a coarse search over the AO (at most maxEval candidate cells),
+// rated on a coarse grid. Only positions from which the unit still reaches the ground station
+// count. Good cells weigh double, so a solid link beats a marginal one. Returns
+// { x, y, pct, linked, evaluated } or null when no candidate has a link.
+export function suggestPosition(nodes, unitId, ao, env = NO_ENV, { maxEval = 200 } = {}) {
+  let c = 500, cand = aoGrid(ao, c);
+  while (cand.n > maxEval) { c *= 2; cand = aoGrid(ao, c); }
+  let e = 1000, evalGrid = aoGrid(ao, e);
+  while (evalGrid.n > 600) { e *= 2; evalGrid = aoGrid(ao, e); }
+  let best = null;
+  for (let i = 0; i < cand.n; i++) {
+    const x = cand.xs[i] + c / 2, y = cand.ys[i] + c / 2;
+    const moved = nodes.map((n) => (n.id === unitId ? { ...n, x, y, up: true } : n));
+    if (!routes(moved, env).has(unitId)) continue;
+    const cov = coverage(moved, evalGrid, env), score = cov.good * 2 + cov.marginal;
+    if (!best || score > best.score) best = { x, y, score, pct: cov.pct, linked: cov.good + cov.marginal };
+  }
+  return best && { x: best.x, y: best.y, pct: best.pct, linked: best.linked, evaluated: cand.n };
+}

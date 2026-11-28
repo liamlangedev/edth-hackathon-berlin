@@ -1,7 +1,7 @@
 // Wiring: data source -> unit store -> alarms / panel / map / log. Deploy, AO and interop live here.
 import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI, IMAGERY, COVERAGE as CV, JAMMERS, FEED } from './config.js';
 import { toLocal, toGeo, gridRef, mgrs, parseMgrs, inSector } from './geo.js';
-import { meshLinks, coverage, linkBetween, routes, aoGrid, healthyCoverage, lostCells, inPolygon } from './model.js';
+import { meshLinks, coverage, linkBetween, routes, aoGrid, healthyCoverage, lostCells, inPolygon, suggestPosition, jamLoss } from './model.js';
 import { createMap } from './map.js';
 import * as geom from './aogeom.js';
 import { snapshot, toCoT, toCoTEvents, toCoTFile, toGeoJSON, toKML } from './export.js';
@@ -29,6 +29,8 @@ const st = {
   aoEdit: null,            // EDIT AO tool: { pts, orig, sel, undo, redo, drag, invalid }
   deploy: null,            // { unitId, hover, pt, cov, route, armed }
   orders: new Map(),       // unitId -> { unitId, x, y, seq, acked, state }
+  stations: new Map(),     // unitId -> { x, y } where the unit stood before its current / last order
+  arrived: new Set(),      // units that completed their last order (their next order starts a new "previous station")
   cmds: new Map(),         // seq -> { seq, unitId, kind, state, rtt }
   log: [],
   seq: 0,
@@ -39,12 +41,12 @@ const st = {
   tone: false,             // tone on a new red alarm
   tilesLocal: null,        // manifest of the local tile cache, if one is in use
 };
-let derived = { list: [], links: [], cov: null, paths: [], silent: true };
+let derived = { list: [], links: [], cov: null, paths: [], silent: true, plan: null };
 // The jammer is part of the simulated scenario and independent of GPS jamming.
 const env = () => ({ jammers: st.cond.jammer ? JAMMERS : [] });
 let cursorPx = null, started = false;
 const map = createMap($('map'), {
-  onView: () => { if (started) renderCursor(); },
+  onView: () => { if (started) { renderCursor(); renderUnitMenu(); } },
   // Double-click zooms, except while placing things and on the AO outline (which opens EDIT AO).
   canDblZoom: (px, py) => !st.deploy && !st.aoDraw && !(st.aoEdit ? aoEditHit(px, py) : nearAoOutline(px, py)),
   claimPointer: (e) => aoEditPointerDown(e),
@@ -81,7 +83,7 @@ function onMsg(m) {
     if (!c) return;
     const o = st.orders.get(c.unitId);
     if (c.kind === 'ABORT') { if (o && o.seq === c.ref) o.base = o.acked ? 'EN ROUTE' : 'SENT'; } else if (o && o.seq === c.seq) st.orders.delete(c.unitId);
-    raiseEvent(`nack:${c.seq}`, 'bad', `${c.unitId} ${c.kind === 'ABORT' ? 'ABORT' : 'ORDER'} #${p4(c.seq)} NOT DELIVERED`);
+    raiseEvent(`nack:${c.seq}`, 'bad', `${c.unitId} ${c.kind === 'ABORT' ? 'ABORT' : 'ORDER'} #${p4(c.seq)} NOT DELIVERED`, { unit: c.unitId });
   }
 }
 
@@ -121,12 +123,13 @@ function derive() {
     const reasons = [];
     if (u.up) {
       if (u.batt != null && u.batt < UI.lowBatt) reasons.push('LOW BATT');
-      let min = Infinity;
-      for (let i = 1; i < u.via.length; i++) {
+      // The marginal hop nearest the ground station is the one to fix; everything behind it shares it.
+      u.weakHop = null;
+      for (let i = 1; i < u.via.length && !u.weakHop; i++) {
         const a = st.units.get(u.via[i - 1]), b = st.units.get(u.via[i]);
-        if (a && b) min = Math.min(min, linkBetween(a, b, e).margin);
+        if (a && b && linkBetween(a, b, e).margin < R.goodMargin) u.weakHop = `${a.id}>${b.id}`;
       }
-      if (min < R.goodMargin) reasons.push('MARGINAL LINK');
+      if (u.weakHop) reasons.push('MARGINAL LINK');
       if (u.loss > UI.highLoss && u.seqs.length >= 20) reasons.push('HIGH LOSS');
     }
     const status = silent ? 'STALE' : u.lost ? 'LOST' : reasons.length ? 'DEGRADED' : 'OK';
@@ -151,6 +154,8 @@ function derive() {
     o.state = u.status === 'LOST' ? 'UNCONFIRMED' : o.base;
     if (o.acked && u.up && Math.hypot(u.x - o.x, u.y - o.y) < (u.role === 'UAV' ? 450 : 60)) {
       st.orders.delete(o.unitId);
+      const home = st.stations.get(u.id);
+      if (home && Math.hypot(home.x - o.x, home.y - o.y) < 60) st.stations.delete(u.id); else st.arrived.add(u.id);
       log('NET', `${u.id} ON STATION ${gridRef(o.x, o.y)}`);
     }
   }
@@ -165,12 +170,14 @@ function derive() {
     if (!st.base || !st.base.manual) st.base = { pct: h.pct, cls: h.cls, manual: false };
     cov.lostCells = lostCells(cov, st.base.cls);
   }
-  derived = { list, links: silent ? [] : meshLinks(list, e), cov, paths, silent };
+  derived = { list, links: silent ? [] : meshLinks(list, e), cov, paths, silent, plan: null };
+  // With orders in flight, also rate the picture as it will be once they are carried out.
+  if (cov && [...st.orders.values()].some((o) => o.state !== 'UNCONFIRMED')) derived.plan = coverage(plannedList(), st.grid, e);
   evalAlarms(now);
   // "Known" = the operator has acknowledged every alarm behind this unit's current condition.
   for (const u of list) {
     u.known = u.status === 'LOST' ? !!alarms.get(`lost:${u.cause || u.id}`)?.acked
-      : u.status === 'DEGRADED' && u.reasons.every((r) => alarms.get(`deg:${u.id}:${r}`)?.acked);
+      : u.status === 'DEGRADED' && u.reasons.every((r) => alarms.get(r === 'MARGINAL LINK' ? `mlink:${u.weakHop}` : `deg:${u.id}:${r}`)?.acked);
   }
   if (st.deploy) previewCoverage();
 }
@@ -184,27 +191,38 @@ const pendingAlarm = new Map(); // key -> first time the condition was seen (on-
 function evalAlarms(now) {
   const want = new Map();
   const add = (key, sev, text, opt = {}) => want.set(key, { sev, text, ...opt });
-  const l = derived.list;
+  const l = derived.list, hops = new Map();
   if (derived.silent && st.lastMsg) add('src', 'bad', 'DATA SOURCE SILENT — PICTURE IS NOT CURRENT', { logged: true });
   for (const u of l) {
     if (u.status === 'LOST' && !u.cause) {   // consequential losses are folded into their root cause
       const kids = l.filter((k) => k.status === 'LOST' && k.cause === u.id).map((k) => k.id);
-      add(`lost:${u.id}`, 'bad', kids.length ? `${u.id} LOST — ${kids.length} DOWNSTREAM CUT OFF (${kids.join(', ')})` : `${u.id} LOST`);
+      add(`lost:${u.id}`, 'bad', kids.length ? `${u.id} LOST — ${kids.length} DOWNSTREAM CUT OFF (${kids.join(', ')})` : `${u.id} LOST`, { target: { unit: u.id } });
     }
-    if (u.status === 'DEGRADED') for (const r of u.reasons) add(`deg:${u.id}:${r}`, 'warn', `${u.id} ${r}`, { delay: UI.alarmOnDelayMs });
+    if (u.status === 'DEGRADED') for (const r of u.reasons) {
+      if (r === 'MARGINAL LINK') { if (!hops.has(u.weakHop)) hops.set(u.weakHop, []); hops.get(u.weakHop).push(u.id); }
+      else add(`deg:${u.id}:${r}`, 'warn', `${u.id} ${r}`, { delay: UI.alarmOnDelayMs, target: { unit: u.id } });
+    }
   }
-  for (const o of st.orders.values()) if (o.state === 'UNCONFIRMED') add(`ord:${o.unitId}`, 'warn', `${o.unitId} ORDER UNCONFIRMED — UNIT LOST`, { logged: true });
-  if (st.cond.jammer) add('jam', 'bad', `RF JAMMING ACTIVE — ${JAMMERS.map((j) => j.id).join(', ')}`);
+  // One alarm per marginal hop, naming every unit that depends on it (like LOST and its root cause).
+  for (const [key, ids] of hops) {
+    const [from, to] = key.split('>');
+    add(`mlink:${key}`, 'warn', ids.length === 1 && ids[0] === to ? `${to} MARGINAL LINK (TO ${from})` : `LINK ${from}\u2013${to} MARGINAL \u2014 ${ids.length} BEHIND IT (${ids.join(', ')})`, { delay: UI.alarmOnDelayMs, target: { unit: to } });
+  }
+  for (const o of st.orders.values()) if (o.state === 'UNCONFIRMED') add(`ord:${o.unitId}`, 'warn', `${o.unitId} ORDER UNCONFIRMED — UNIT LOST`, { logged: true, target: { unit: o.unitId } });
+  if (st.cond.jammer) {
+    const hit = l.filter((u) => u.up && jamLoss(u.x, u.y, env()) >= CV.jamDegrade).map((u) => u.id);
+    add('jam', 'bad', `RF JAMMING ACTIVE — ${JAMMERS.map((j) => j.id).join(', ')}${hit.length ? `, AFFECTS ${hit.join(', ')}` : ', NO UNIT IN REACH'}`, { target: { pt: JAMMERS[0] } });
+  }
   if (st.cond.gpsJam) add('gps', 'warn', 'GPS JAMMED — UAV POSITIONS ESTIMATED');
   if (feed.on && feed.state && feed.state !== 'up') add('feed', 'warn', FEED_MSG[feed.state][0]);
   const c = derived.cov;
   if (c && st.base) {
     const drop = st.base.pct - c.pct;
-    if (drop >= UI.covDropWarn || (alarms.get('cov')?.active && drop >= UI.covDropClear)) add('cov', drop >= UI.covDropBad ? 'bad' : 'warn', `PRED COVERAGE DOWN ${drop} PTS (${st.base.pct}% → ${c.pct}%)`, { logged: true });
+    if (drop >= UI.covDropWarn || (alarms.get('cov')?.active && drop >= UI.covDropClear)) add('cov', drop >= UI.covDropBad ? 'bad' : 'warn', `PRED COVERAGE DOWN ${drop} PTS (${st.base.pct}% → ${c.pct}%)`, { logged: true, target: { ao: true } });
   }
   for (const a of [...alarms.values()]) {
     if (!a.active || want.has(a.key)) continue;
-    const unit = /^(deg|lost|ord):([^:]+)/.exec(a.key);
+    const unit = /^(deg|lost|ord):([^:]+)/.exec(a.key) || (a.key.startsWith('mlink:') ? ['', 'deg', a.key.split('>')[1]] : null);
     // While the source is silent nothing is known to have cleared: hold unit and coverage alarms as they are.
     if (derived.silent && (unit || a.key === 'cov')) want.set(a.key, { sev: a.sev, text: a.text });
     // A caution on a unit that has since been lost is superseded by the LOST alarm, not "cleared".
@@ -220,13 +238,13 @@ function evalAlarms(now) {
         if (now - pendingAlarm.get(key) < w.delay) continue;
       }
       if (!a) { a = { key, n: 0 }; alarms.set(key, a); }
-      Object.assign(a, { sev: w.sev, text: w.text, since: now, acked: false, active: true, logged: !!w.logged });
+      Object.assign(a, { sev: w.sev, text: w.text, since: now, acked: false, active: true, logged: !!w.logged, target: w.target || null });
       a.n++;
       if (w.sev === 'bad') beep();
       if (w.logged) log('ALM', w.text, w.sev);
     } else {
       if (w.sev === 'bad' && a.sev !== 'bad') { a.acked = false; beep(); }   // escalation needs a fresh look
-      a.sev = w.sev; a.text = w.text;
+      a.sev = w.sev; a.text = w.text; a.target = w.target || a.target;
     }
   }
   for (const key of pendingAlarm.keys()) if (!want.has(key)) pendingAlarm.delete(key);
@@ -238,11 +256,12 @@ function evalAlarms(now) {
   }
 }
 // One-off events (no condition to clear): shown until acknowledged.
-function raiseEvent(key, sev, text) {
-  alarms.set(key, { key, sev, text, since: Date.now(), acked: false, active: false, event: true, n: 1 });
+function raiseEvent(key, sev, text, target = null) {
+  alarms.set(key, { key, sev, text, since: Date.now(), acked: false, active: false, event: true, n: 1, target });
   schedule();
 }
-const sortedAlarms = () => [...alarms.values()].sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1) || b.since - a.since);
+// Unacknowledged first, then red above yellow, newest first.
+const sortedAlarms = () => [...alarms.values()].sort((a, b) => a.acked - b.acked || (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1) || b.since - a.since);
 function ack(key) {
   const a = alarms.get(key); if (!a || a.acked) return;
   a.acked = true;
@@ -251,7 +270,9 @@ function ack(key) {
 }
 function ackTop() { const a = sortedAlarms().find((x) => !x.acked); if (a) { ack(a.key); refresh(); } }
 // Only alarms the operator can see are acknowledged in bulk.
-const shownAlarms = () => { const l = sortedAlarms(); return st.alarmsOpen ? l : l.slice(0, UI.alarmRows); };
+// Collapsed, the panel shows only unacknowledged alarms (up to UI.alarmRows); once all are
+// acknowledged it folds to its header and gives the space back to the unit list.
+const shownAlarms = () => { const l = sortedAlarms(); return st.alarmsOpen ? l : l.filter((a) => !a.acked).slice(0, UI.alarmRows); };
 function ackAll() { for (const a of shownAlarms()) ack(a.key); refresh(); }
 
 // Optional tone for a new red alarm (off unless switched on; the switch is the user gesture audio needs).
@@ -280,14 +301,22 @@ function renderAlarms() {
     `<button type="button" data-tone aria-pressed="${st.tone}" title="Sound a tone when a new red alarm is raised">TONE</button>` +
     (canAck ? `<button type="button" data-ackall title="Acknowledge the alarms shown (Shift+K)">ACK ${hidden ? 'SHOWN' : 'ALL'} <kbd>⇧K</kbd></button>` : ''));
   const first = unack[0];
-  setHtml($('alarmList'), shown.map((a) => `<li class="${a.sev} ${a.acked ? 'ack' : 'unack'}${a.active || a.event ? '' : ' cleared'}">
+  setHtml($('alarmList'), shown.map((a) => `<li class="${a.sev} ${a.acked ? 'ack' : 'unack'}${a.active || a.event ? '' : ' cleared'}${a.target ? ' go' : ''}" data-key="${esc(a.key)}"${a.target ? ' title="Click to show on the map"' : ''}>
     <i class="mk"></i><span class="t">${hms(new Date(a.since))}</span>
     <span class="tx">${esc(a.text)}${a.n > 1 ? ` ×${a.n}` : ''}${a.active || a.event ? '' : ' — CLEARED'}</span>
     ${a.acked ? '<span></span>' : `<button type="button" data-ack="${esc(a.key)}" title="Acknowledge">ACK${a === first ? ' <kbd>K</kbd>' : ''}</button>`}</li>`).join('') +
-    (hidden || st.alarmsOpen && list.length > UI.alarmRows ? `<li class="more"><button type="button" data-more>${st.alarmsOpen ? 'SHOW FEWER' : `+${hidden} MORE (${list.slice(UI.alarmRows).filter((a) => !a.acked).length} UNACK)`}</button></li>` : ''));
+    (hidden || st.alarmsOpen ? `<li class="more"><button type="button" data-more>${st.alarmsOpen ? 'SHOW UNACKNOWLEDGED ONLY' : `+${hidden} MORE (${unack.length - shown.length} UNACK, ${list.length - unack.length} ACKED)`}</button></li>` : ''));
+}
+// Show what an alarm is about: select and centre the unit, the jammer, or the whole AO.
+function gotoAlarm(key) {
+  const t = alarms.get(key)?.target; if (!t) return;
+  if (t.unit && st.units.has(t.unit)) { const u = st.units.get(t.unit); st.sel = st.expanded = u.id; map.centerOn(u.x, u.y); refresh(); rowEls.get(u.id)?.scrollIntoView({ block: 'nearest' }); }
+  else if (t.pt) map.centerOn(t.pt.x, t.pt.y);
+  else if (t.ao) map.fit();
 }
 $('alarms').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button');
+  if (!b) { const li = e.target.closest('li[data-key]'); if (li) gotoAlarm(li.dataset.key); return; }
   const idx = [...$('alarmList').querySelectorAll('[data-ack]')].indexOf(b);
   if (b.dataset.ack) ack(b.dataset.ack);
   else if (b.dataset.more != null) st.alarmsOpen = !st.alarmsOpen;
@@ -305,7 +334,7 @@ function schedule() { if (!pending) { pending = true; requestAnimationFrame(() =
 
 function refresh() {
   derive();
-  renderTop(); renderAlarms(); renderUnits(); renderCov(); renderDeploy(); drawMap();
+  renderTop(); renderAlarms(); renderUnits(); renderCov(); renderDeploy(); drawMap(); renderUnitMenu();
   // Source silent: one unmistakable marker on the map instead of ten caution tags.
   const stale = derived.silent && st.lastMsg > 0;
   $('mapwrap').classList.toggle('stale', stale);
@@ -394,15 +423,53 @@ function renderUnits() {
       <div class="kv">${f('RX', u.rx)}${f('HOPS', Math.max(0, u.via.length - 1))}${f('SEEN', `<b class="${u.status === 'LOST' ? 'bad' : ''}">${secs(u.age)}</b>`)}</div>
       <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt} m AGL`)}</div>
       <div class="kv">${f('IMU', esc(u.imu))}${f('FIX', u.fix === 'MESH' ? `<b class="warn">MESH ±${u.epe}m</b>` : 'GPS')}${f('VIA', u.via.length > 1 ? esc(u.via[u.via.length - 2]) : '--')}</div>`;
-    setHtml(li.firstChild, `<div class="l1"><span class="cs">${esc(u.id)}</span><span class="ty">${ROLES[u.role].label}</span>${tag}</div>
-      <div class="l2">${f('BATT', batt)}${f('RTT', local ? '--' : `${u.rtt}ms`)}<span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>${more}`);
     const o = st.orders.get(u.id);
-    setHtml(li.lastChild, !o ? '' : `<i>ORDER</i><span>→ ${gridRef(o.x, o.y)}</span>` +
-      (o.state === 'UNCONFIRMED' ? '<b class="warn">UNCONFIRMED</b><button type="button" data-clear title="Unit lost: it may or may not be executing this order. Remove it from the display.">CLEAR</button>'
-        : o.state === 'ABORTING' ? '<b>ABORTING</b>'
-        : `<b>${o.state || 'QUEUED'}</b><button type="button" data-abort title="Tell the unit to drop this order">ABORT ORDER</button>`));
+    const mid = !o ? `<span class="ty">${ROLES[u.role].label}</span>`
+      : `<span class="ty ordtxt${o.state === 'UNCONFIRMED' ? ' warn' : ''}" title="Order">→ ${gridRef(o.x, o.y).slice(3)} ${o.state === 'EN ROUTE' ? `ETA ${eta(u, o)}` : o.state}</span>`;
+    setHtml(li.firstChild, `<div class="l1"><span class="cs">${esc(u.id)}</span>${mid}${tag}</div>
+      <div class="l2">${f('BATT', batt)}${f('RTT', local ? '--' : `${u.rtt}ms`)}<span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>${more}`);
+    // Actions for the unit's order live in the expanded row (and in the menu on the map), so a
+    // row does not change height when an order comes or goes.
+    setHtml(li.lastChild, open && ROLES[u.role].deployable ? unitActions(u) : '');
   }
 }
+
+// Time to go for an order, from the unit's reported speed.
+function eta(u, o) {
+  if (!(u.spd > 1)) return '--:--';
+  const s = Math.round(Math.hypot(u.x - o.x, u.y - o.y) / u.spd);
+  return `${Math.floor(s / 60)}:${z2(s % 60)}`;
+}
+// What can be done with a unit right now, as buttons (unit row and map menu share them).
+function unitActions(u) {
+  const o = st.orders.get(u.id), home = st.stations.get(u.id);
+  const away = home && Math.hypot(home.x - (o ? o.x : u.x), home.y - (o ? o.y : u.y)) > 60;
+  const ret = away ? '<button type="button" data-return title="Send the unit back to where it stood before its last order">RETURN</button>' : '';
+  if (o && o.state === 'UNCONFIRMED') return '<button type="button" data-clear title="Unit lost: it may or may not be executing this order. Remove it from the display.">CLEAR ORDER</button>';
+  if (o && o.state === 'ABORTING') return '<span class="dim">ABORTING\u2026</span>';
+  if (o) return `<button type="button" data-abort title="Tell the unit to drop this order (X)">ABORT <kbd>X</kbd></button><button type="button" data-retarget title="Give the unit a new target (R)">RE-TARGET <kbd>R</kbd></button>${ret}`;
+  return `<button type="button" data-retarget title="Send this unit somewhere (R)">DEPLOY <kbd>R</kbd></button>${ret}`;
+}
+function unitAction(id, el) {
+  if (el.closest('[data-abort]')) abortOrder(id);
+  else if (el.closest('[data-clear]')) clearOrder(id);
+  else if (el.closest('[data-return]')) returnToStation(id);
+  else if (el.closest('[data-retarget]')) startDeploy(null, id);
+  else return false;
+  return true;
+}
+// Small action menu next to the selected unit on the map.
+function renderUnitMenu() {
+  const m = $('unitMenu'), u = st.units.get(st.sel);
+  const show = u && ROLES[u.role].deployable && !st.deploy && !st.aoDraw && !st.aoEdit && u.status !== 'STALE';
+  m.hidden = !show;
+  if (!show) return;
+  setHtml(m, unitActions(u));
+  const p = map.toScreen(u.x, u.y), w = m.offsetWidth, h = m.offsetHeight, box = $('mapwrap');
+  m.style.left = `${Math.round(Math.max(44, Math.min(box.clientWidth - w - 8, p.x - w / 2)))}px`;
+  m.style.top = `${Math.round(p.y + 30 + h > box.clientHeight - 30 ? p.y - 30 - h : p.y + 30)}px`;
+}
+$('unitMenu').addEventListener('click', (e) => { const id = st.sel; if (unitAction(id, e.target)) { refresh(); (st.deploy ? $('dpMgrs') : $('unitMenu').querySelector('button') || $('map')).focus?.(); } });
 
 // Predicted coverage readout for the AO. Numbers are neutral; colour only when coverage fell below the accepted level.
 function renderCov() {
@@ -418,7 +485,8 @@ function renderCov() {
     h = `<span><i>PRED COV</i><b class="big ${cls}">${c.pct}%</b>${drop > 0 ? ` <b class="${cls}">▼${drop}</b>` : ''}</span>` +
       (c.lostCells ? `<span><i>LOST</i><b class="bad">${c.lostCells}</b></span>` : '') +
       `<span><i>NO LINK</i><b>${c.none}</b></span><span><i>MARG</i><b>${c.marginal}</b></span>` +
-      (c.jammed ? `<span><i>JAM</i><b class="bad">${c.jammed}</b></span>` : '');
+      (c.jammed ? `<span><i>JAM</i><b class="bad">${c.jammed}</b></span>` : '') +
+      (derived.plan ? `<span title="Predicted coverage once the orders in flight are carried out"><i>PLAN</i><b>${derived.plan.pct}%</b></span>` : '');
   }
   setHtml($('covText'), h);
   // SET BASELINE is offered only when the picture differs from the accepted one.
@@ -484,8 +552,19 @@ function loadAo() {
   // Nothing stored: start with the whole sector. A stored empty list means the operator cleared it.
   setAo(pts || [{ x: 0, y: 0 }, { x: S.w, y: 0 }, { x: S.w, y: S.h }, { x: 0, y: S.h }], { save: false });
 }
-function startAo() { if (st.deploy) cancelDeploy(); if (st.aoEdit) cancelAoEdit(); st.aoDraw = { pts: [], hover: null }; aoMsg(''); syncAoUi(); $('toolHint').focus(); drawMap(); }
-function cancelAo() { st.aoDraw = null; syncAoUi(); drawMap(); }
+function startAo() { leaveModes('aoDraw'); st.aoDraw = { pts: [], hover: null }; aoMsg(''); syncAoUi(); $('toolHint').focus(); drawMap(); }
+function cancelAo() {
+  const d = st.aoDraw; if (!d) return;
+  if (d.pts.length) log('SYS', `AO DRAWING DISCARDED (${d.pts.length} POINT${d.pts.length > 1 ? 'S' : ''})`);
+  st.aoDraw = null; syncAoUi(); drawMap();
+}
+// Leaving a tool for another never throws work away silently: a finished shape is saved,
+// anything that is dropped is written to the log.
+function leaveModes(next) {
+  if (st.aoEdit && next !== 'aoEdit') { if (st.aoEdit.undo.length && !aoProblem(st.aoEdit.pts)) saveAoEdit(); else cancelAoEdit(); }
+  if (st.aoDraw && next !== 'aoDraw') { if (st.aoDraw.pts.length >= 3 && !aoProblem(st.aoDraw.pts)) finishAo(); else cancelAo(); }
+  if (st.deploy && next !== 'deploy') cancelDeploy();
+}
 function aoMsg(t) { $('aoMsg').textContent = t; }
 function finishAo() {
   const d = st.aoDraw; if (!d) return;
@@ -503,7 +582,7 @@ function clearAo() {
 function syncAoUi() {
   $('btnAo').setAttribute('aria-pressed', String(!!st.aoDraw));
   $('toolHint').hidden = !st.aoDraw;
-  $('bottom').classList.toggle('tooling', !!st.aoDraw);
+  $('legend').hidden = !!(st.aoDraw || st.aoEdit);
   $('mapwrap').classList.toggle('deploying', !!(st.deploy || st.aoDraw));
 }
 $('toolHint').tabIndex = -1;
@@ -544,8 +623,7 @@ function aoEditHit(px, py, shift) {
 }
 function startAoEdit() {
   if (st.ao.length < 3) { log('SYS', 'NO AO TO EDIT — DRAW ONE WITH SET AO', 'warn'); return; }
-  if (st.deploy) cancelDeploy();
-  if (st.aoDraw) cancelAo();
+  leaveModes('aoEdit');
   st.aoEdit = { pts: st.ao.map((p) => ({ ...p })), orig: st.ao.map((p) => ({ ...p })), sel: null, undo: [], redo: [], drag: null, invalid: '' };
   syncAoEditUi(); aoEditMsg(''); renderAoEdit(); drawMap();
   $('aoEdit').focus();
@@ -553,6 +631,7 @@ function startAoEdit() {
 function endAoEdit() { st.aoEdit = null; aoEditMsg(''); syncAoEditUi(); mapEl.style.cursor = ''; }
 function cancelAoEdit() {
   const ed = st.aoEdit; if (!ed) return;
+  if (ed.undo.length) log('SYS', `AO EDIT DISCARDED (${ed.undo.length} CHANGE${ed.undo.length > 1 ? 'S' : ''})`);
   endAoEdit();
   setAo(ed.orig, { save: false, refit: false });   // back to the shape before editing
   $('btnAoEdit').focus();
@@ -570,13 +649,13 @@ function syncAoEditUi() {
   const on = !!st.aoEdit;
   $('aoEdit').hidden = !on;
   $('btnAoEdit').setAttribute('aria-pressed', String(on));
-  $('bottom').classList.toggle('tooling', on || !!st.aoDraw);
+  $('legend').hidden = !!(st.aoDraw || st.aoEdit);
 }
 function aoEditMsg(t) { $('aoEditMsg').textContent = t; }
 // Apply a finished edit: remember the previous shape for undo, then show the new one.
 function aoEditCommit(pts, { from = null, sel } = {}) {
   const ed = st.aoEdit;
-  ed.undo.push(from || ed.pts); ed.redo = [];
+  ed.undo.push(from || ed.pts); ed.redo = []; ed.confirm = false;
   if (ed.undo.length > 100) ed.undo.shift();
   aoEditShow(pts, sel);
 }
@@ -702,74 +781,105 @@ function renderLog() {
 }
 
 // ---------- deploy ----------
+// Flow: D -> TO field has focus (type an MGRS, or click the map) -> Enter sets the target ->
+// Enter sends. After SEND the bar stays open with the next unit that has no order. Esc leaves.
 const deployables = () => derived.list.filter((u) => ROLES[u.role].deployable);
-
-function startDeploy(pt = null) {
-  if (st.aoDraw) cancelAo();
-  if (st.aoEdit) cancelAoEdit();
-  const sel = st.units.get(st.sel);
-  st.deploy = { unitId: sel && ROLES[sel.role].deployable ? sel.id : null, hover: null, pt, cov: null, route: null, armed: false };
-  $('dpMgrs').value = pt ? mgrs(pt.x, pt.y) : ''; $('dpMgrs').classList.remove('err');
-  syncDeployUi(); refresh();
-  $('deploy').focus();
+// The planned picture: every unit with an order stands at its target (optionally one more move).
+function plannedList(extra) {
+  return derived.list.map((n) => {
+    if (extra && n.id === extra.id) return { ...n, x: extra.x, y: extra.y, up: true };
+    const o = st.orders.get(n.id);
+    return o && o.state !== 'UNCONFIRMED' ? { ...n, x: o.x, y: o.y } : n;
+  });
 }
-function cancelDeploy() { st.deploy = null; syncDeployUi(); refresh(); }
+const linked = (c) => c.total - c.none;
+// Next unit worth ordering: the first one after `afterId` that is heard and has no order.
+function nextFreeUnit(afterId) {
+  const l = deployables(), i = l.findIndex((u) => u.id === afterId);
+  for (let n = 1; n <= l.length; n++) { const u = l[(i + n + l.length) % l.length]; if (u.up && !st.orders.has(u.id)) return u.id; }
+  return null;
+}
+function startDeploy(pt = null, unitId) {
+  leaveModes('deploy');
+  const sel = st.units.get(st.sel);
+  const id = unitId || (sel && ROLES[sel.role].deployable ? sel.id : nextFreeUnit(null));
+  st.deploy = { unitId: id, hover: null, pt: null, cov: null, route: null, armed: false, note: '' };
+  $('dpMgrs').value = ''; $('dpMgrs').classList.remove('err');
+  syncDeployUi();
+  if (pt) setDeployPt(pt); else { refresh(); $('dpMgrs').focus(); }
+}
+function cancelDeploy() {
+  const d = st.deploy; if (!d) return;
+  if (d.pt && d.unitId) log('SYS', `DEPLOY PLAN DISCARDED — ${d.unitId} → ${gridRef(d.pt.x, d.pt.y)} NOT SENT`);
+  st.deploy = null; syncDeployUi(); refresh();
+}
 function syncDeployUi() {
   $('deploy').hidden = !st.deploy;
   $('mapwrap').classList.toggle('deploying', !!(st.deploy || st.aoDraw));
   $('btnDeploy').setAttribute('aria-pressed', String(!!st.deploy));
-  $('bottom').classList.toggle('deploying', !!st.deploy);
 }
 // Any change to the order disarms it.
-function setDeployUnit(id) { st.deploy.unitId = id; st.deploy.armed = false; refresh(); }
+function setDeployUnit(id) { st.deploy.unitId = id; st.deploy.armed = false; st.deploy.note = ''; refresh(); }
 function setDeployPt(pt) {
   const d = st.deploy;
-  d.pt = pt; d.hover = null; d.armed = false;
+  d.pt = pt; d.hover = null; d.armed = false; d.note = '';
   $('dpMgrs').value = mgrs(pt.x, pt.y); $('dpMgrs').classList.remove('err');
   refresh();
+  // Land on the most likely next control: SEND if it can go, else the bar (A arms).
+  if (!$('dpSend').disabled) $('dpSend').focus(); else $('deploy').focus();
 }
 
 function previewCoverage() {
   const d = st.deploy, pt = d.pt || d.hover, u = st.units.get(d.unitId);
-  d.cov = null; d.route = null;
+  d.cov = null; d.route = null; d.delta = '';
   if (!u || !pt) return;
   // No prediction for a unit we cannot hear, or while the whole picture is stale.
   if (derived.silent || u.status === 'LOST') return;
-  const moved = derived.list.map((n) => (n.id === u.id ? { ...n, x: pt.x, y: pt.y, up: true } : n));
+  const moved = plannedList({ id: u.id, x: pt.x, y: pt.y });
   d.route = routes(moved, env()).get(u.id) || null;   // predicted uplink at the planned position
-  if (ROLES[u.role].relay && derived.cov) d.cov = coverage(moved, st.grid, env());
+  const before = derived.plan || derived.cov;
+  if (ROLES[u.role].relay && before) {
+    d.cov = coverage(moved, st.grid, env());
+    const dc = linked(d.cov) - linked(before), dp = d.cov.pct - before.pct, s = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+    d.delta = d.route ? `${s(dc)} CELLS / ${s(dp)}%` : 'NO LINK HERE';
+  }
 }
-// Why this order needs a deliberate second step, or ''.
+// Why this order needs a deliberate second step (ARM), or ''. Small changes do not ask for it.
 function deployRisk(d) {
   if (!d.unitId || !d.pt) return '';
   if (derived.silent) return 'PICTURE NOT CURRENT';
-  if (st.units.get(d.unitId)?.status === 'LOST') return 'UNIT LOST';
+  const u = st.units.get(d.unitId);
+  if (u?.status === 'LOST') return 'UNIT LOST';
+  const home = st.stations.get(d.unitId);
+  if (home && Math.hypot(home.x - d.pt.x, home.y - d.pt.y) < 30) return '';   // going back where it was
+  if (st.orders.has(d.unitId)) return 'REPLACES ORDER';
   if (!d.route) return 'NO LINK AT POSITION';
-  if (d.cov && derived.cov && (d.cov.pct < derived.cov.pct || d.cov.none > derived.cov.none)) return 'COVERAGE DROPS';
+  const before = derived.plan || derived.cov;
+  if (d.cov && before && before.pct - d.cov.pct >= UI.armCovDrop) return `COVERAGE DROPS ${before.pct - d.cov.pct} PTS`;
   return '';
 }
 
 function renderDeploy() {
   const d = st.deploy; if (!d) return;
-  const u = st.units.get(d.unitId), pt = d.pt || d.hover, cur = derived.cov;
-  const mark = (x) => (x.status === 'LOST' ? 'LOST' : x.status === 'STALE' ? 'NO DATA' : '');
+  const u = st.units.get(d.unitId), pt = d.pt || d.hover, cur = derived.plan || derived.cov;
+  const mark = (x) => (x.status === 'LOST' ? 'LOST' : x.status === 'STALE' ? 'N/D' : st.orders.has(x.id) ? 'ORD' : '');
   const list = deployables(), ids = list.map((x) => `${x.id}:${mark(x)}`).join(',');
   const chips = $('dpChips');
   if (chips._ids !== ids) {
     const had = document.activeElement?.dataset?.unit;
-    chips.innerHTML = list.map((x, i) => `<button type="button" data-unit="${esc(x.id)}" class="${mark(x) ? 'off' : ''}"><sup>${i + 1}</sup>${esc(x.id)}${mark(x) ? `<em>${mark(x)}</em>` : ''}</button>`).join('');
+    chips.innerHTML = list.map((x, i) => `<button type="button" data-unit="${esc(x.id)}" class="${mark(x) === 'ORD' ? 'ord' : mark(x) ? 'off' : ''}" title="${mark(x) === 'ORD' ? 'Has an order in flight' : mark(x) === 'LOST' ? 'Lost' : mark(x) ? 'No data' : ''}"><sup>${i + 1}</sup><span>${esc(x.id)}</span>${mark(x) ? `<em>${mark(x)}</em>` : ''}</button>`).join('');
     chips._ids = ids;
     if (had) chips.querySelector(`[data-unit="${had}"]`)?.focus();
   }
   for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.unit === d.unitId));
-  setHtml($('dpNote'), d.pt ? '' : d.hover ? `${gridRef(d.hover.x, d.hover.y)} CLICK TO SET` : $('dpMgrs').classList.contains('err') ? '<span class="bad">NOT A VALID MGRS IN THIS SECTOR</span>' : '');
+  setHtml($('dpNote'), $('dpMgrs').classList.contains('err') ? '<span class="bad">NOT A VALID MGRS IN THIS SECTOR</span>' : d.note ? `<span class="warn">${esc(d.note)}</span>` : '');
+  $('dpSuggest').disabled = !(u && ROLES[u.role].relay && st.ao.length >= 3 && !derived.silent && u.status !== 'LOST');
   let dist = '--', cov = '--', link = '--';
   if (pt && u) {
     const m = Math.hypot(pt.x - u.x, pt.y - u.y), brg = (Math.atan2(pt.x - u.x, pt.y - u.y) * 180 / Math.PI + 360) % 360;
     dist = `${(m / 1000).toFixed(1)} km  BRG ${String(Math.round(brg)).padStart(3, '0')}° GRID`;
     if (d.cov && cur) {
-      const dc = d.cov.none - cur.none;
-      cov = `${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  NO LINK ${cur.none} → <b class="${dc > 0 ? 'bad' : ''}">${d.cov.none}</b> (${dc > 0 ? '+' : dc < 0 ? '−' : ''}${Math.abs(dc)})`;
+      cov = `${derived.plan ? 'PLAN ' : ''}${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  <b class="${linked(d.cov) < linked(cur) ? 'bad' : ''}">${esc(d.delta)}</b>`;
     } else cov = `<span class="dim">${ROLES[u.role].relay ? 'NOT RATED' : 'NO CHANGE (END NODE)'}</span>`;
     const r = d.route;
     if (derived.silent) link = '<b class="bad">PICTURE NOT CURRENT — NO PREDICTION</b>';
@@ -781,29 +891,54 @@ function renderDeploy() {
     }
   }
   setHtml($('dpDist'), dist); setHtml($('dpCov'), cov); setHtml($('dpLink'), link);
-  // Normal order: SEND with a read-back. Risky order: ARM first (separate control), then SEND.
+  // Normal order: SEND with a read-back. Risky order: ARM first (separate control, key A), then SEND.
   const ready = !!(u && d.pt), risk = ready ? deployRisk(d) : '';
   if (d.armed && d.armedFor !== risk) d.armed = false;
-  const arm = $('dpArm'), send = $('dpSend');
+  const arm = $('dpArm'), send = $('dpSend'), old = u && st.orders.get(u.id);
   arm.hidden = !risk;
   arm.setAttribute('aria-pressed', String(d.armed));
-  arm.textContent = d.armed ? `ARMED — ${risk}` : `ARM — ${risk}`;
+  setHtml(arm, `${d.armed ? 'ARMED' : 'ARM'} <kbd>A</kbd> ${esc(risk)}`);
   send.disabled = !ready || (!!risk && !d.armed);
-  send.textContent = ready ? `SEND — ${u.id} → ${mgrs(d.pt.x, d.pt.y)}` : 'SEND';
+  send.textContent = !ready ? 'SEND' : old ? `${u.id} REPLACES ORDER → ${gridRef(d.pt.x, d.pt.y)}` : `SEND — ${u.id} → ${mgrs(d.pt.x, d.pt.y)}`;
 }
 
-function confirmDeploy() {
-  const d = st.deploy; if (!d || !d.pt || !d.unitId) return;
-  if (deployRisk(d) && !d.armed) return;
-  const u = st.units.get(d.unitId), seq = ++st.seq, g = toGeo(d.pt.x, d.pt.y);
+// Put a WAYPOINT on the air and track it as an order.
+function sendOrder(u, pt, note = '') {
+  const seq = ++st.seq, g = toGeo(pt.x, pt.y);
   const cmd = { seq, unitId: u.id, kind: 'WAYPOINT', state: 'QUEUED', rtt: null };
   st.cmds.set(seq, cmd);
-  st.orders.set(u.id, { unitId: u.id, x: d.pt.x, y: d.pt.y, seq, acked: false, base: 'QUEUED', state: 'QUEUED' });
-  log('CMD', `#${p4(seq)} WAYPOINT ${u.id} → ${mgrs(d.pt.x, d.pt.y)}${d.armed ? ` (ARMED: ${d.armedFor})` : ''}`, '', cmd);
-  st.sel = u.id;
+  // Remember where the unit stood, so it can be sent back with one action.
+  // (Only from a position it was ordered to or started at, not from wherever an abort left it.)
+  if (!st.stations.has(u.id) || st.arrived.has(u.id)) { st.stations.set(u.id, { x: u.x, y: u.y }); st.arrived.delete(u.id); }
+  st.orders.set(u.id, { unitId: u.id, x: pt.x, y: pt.y, seq, acked: false, base: 'QUEUED', state: 'QUEUED' });
+  log('CMD', `#${p4(seq)} WAYPOINT ${u.id} → ${mgrs(pt.x, pt.y)}${note}`, '', cmd);
   source.send({ typ: 'WAYPOINT', dst: u.id, seq, lat: g.lat, lon: g.lon });
-  cancelDeploy();
-  $('btnDeploy').focus();
+}
+function confirmDeploy() {
+  const d = st.deploy; if (!d || !d.pt || !d.unitId) return;
+  const risk = deployRisk(d);
+  if (risk && !d.armed) return;
+  const u = st.units.get(d.unitId);
+  sendOrder(u, d.pt, d.armed ? ` (ARMED: ${d.armedFor})` : '');
+  st.sel = u.id;
+  // Stay in deploy with the next unit that has no order; Esc leaves.
+  st.deploy = { unitId: nextFreeUnit(u.id), hover: null, pt: null, cov: null, route: null, armed: false, note: '' };
+  $('dpMgrs').value = ''; $('dpMgrs').classList.remove('err');
+  refresh();
+  $('dpMgrs').focus();
+}
+function armDeploy() {
+  const d = st.deploy; if (!d || $('dpArm').hidden) return;
+  d.armed = !d.armed; d.armedFor = deployRisk(d);
+  renderDeploy();
+  if (d.armed) $('dpSend').focus();
+}
+function suggestDeploy() {
+  const d = st.deploy, u = d && st.units.get(d.unitId); if (!u) return;
+  const best = suggestPosition(plannedList(), u.id, st.ao, env());
+  if (!best) { d.note = 'NO POSITION WITH A LINK FOUND'; renderDeploy(); return; }
+  setDeployPt({ x: best.x, y: best.y });
+  st.deploy.note = `SUGGESTED (BEST OF ${best.evaluated} POSITIONS)`; renderDeploy();
 }
 function abortOrder(id) {
   const o = st.orders.get(id); if (!o || o.base === 'ABORTING') return;
@@ -819,18 +954,33 @@ function clearOrder(id) {
   log('SYS', `ORDER FOR ${id} CLEARED BY OPERATOR`);
   refresh();
 }
+// Send a unit back to where it stood before its last order (no arming: it is a known position).
+function returnToStation(id) {
+  const u = st.units.get(id), home = st.stations.get(id);
+  if (!u || !home) return;
+  sendOrder(u, home, ' (RETURN TO PREVIOUS STATION)');
+  refresh();
+}
 $('deploy').tabIndex = -1;
 $('dpChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDeployUnit(b.dataset.unit); });
-$('dpArm').addEventListener('click', () => { const d = st.deploy; d.armed = !d.armed; d.armedFor = deployRisk(d); renderDeploy(); });
+$('dpArm').addEventListener('click', armDeploy);
 $('dpSend').addEventListener('click', confirmDeploy);
 $('dpCancel').addEventListener('click', cancelDeploy);
+$('dpSuggest').addEventListener('click', suggestDeploy);
 $('dpMgrs').addEventListener('keydown', (e) => {
+  const d = st.deploy;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {          // step through the units without leaving the field
+    e.preventDefault(); e.stopPropagation();
+    const l = deployables(), i = l.findIndex((u) => u.id === d.unitId);
+    setDeployUnit(l[(i + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length].id);
+    return;
+  }
   if (e.key !== 'Enter') return;
   e.preventDefault();
   const el = e.currentTarget, p = parseMgrs(el.value);
   const ok = !!p && inSector(p.x, p.y);
   el.classList.toggle('err', !ok);
-  if (ok) setDeployPt(p); else { st.deploy.pt = null; st.deploy.armed = false; refresh(); }
+  if (ok) setDeployPt(p); else { d.pt = null; d.armed = false; refresh(); }
 });
 
 // ---------- interop: export files and live feed ----------
@@ -885,7 +1035,7 @@ async function feedTick() {
   if (!feed.on) return;
   if (state !== feed.state) log('SYS', FEED_MSG[state][0], state === 'up' && feed.state ? 'recover' : FEED_MSG[state][1]);
   feed.state = state;
-  $('btnFeed').classList.toggle('down', state !== 'up');
+  syncFeedBtn();
 }
 function setFeed(on) {
   if (on && source.sim && !params.get('simfeed')) {
@@ -894,10 +1044,19 @@ function setFeed(on) {
   }
   feed.on = on; feed.state = null; feed.lostSent.clear();
   clearInterval(feed.timer);
-  $('btnFeed').setAttribute('aria-pressed', String(on)); $('btnFeed').classList.remove('down');
+  syncFeedBtn();
   if (on) { feedTick(); feed.timer = setInterval(feedTick, FEED.periodMs); } else log('SYS', 'FEED OFF');
 }
+// The button itself says what the feed is doing.
+function syncFeedBtn() {
+  const b = $('btnFeed'), blocked = source.sim && !params.get('simfeed');
+  b.textContent = blocked ? 'FEED: BLOCKED (SIM)' : !feed.on ? 'FEED: OFF' : !feed.state ? 'FEED: \u2026' : feed.state === 'up' ? 'FEED: UP' : feed.state === 'unreachable' ? 'FEED: NO BRIDGE' : 'FEED: ERROR';
+  b.setAttribute('aria-pressed', String(feed.on));
+  b.classList.toggle('down', feed.on && !!feed.state && feed.state !== 'up');
+  b.classList.toggle('blocked', blocked);
+}
 $('btnFeed').addEventListener('click', () => setFeed(!feed.on));
+syncFeedBtn();
 if (source.sim && !params.get('simfeed')) $('btnFeed').title = 'Blocked for simulated data. Open the page with ?simfeed=1 to transmit SIM- prefixed units.';
 
 // ---------- input ----------
@@ -948,7 +1107,7 @@ mapEl.addEventListener('click', (e) => {
   if (st.aoDraw) {
     const pts = st.aoDraw.pts, near = (p) => { const s = map.toScreen(p.x, p.y); return Math.hypot(s.x - px, s.y - py) < 9; };
     if (pts.length >= 3 && near(pts[0])) finishAo();          // click the first point to close
-    else if (!pts.length || !near(pts[pts.length - 1])) { const bad = aoPointProblem(w); aoMsg(bad); if (!bad) pts.push(w); drawMap(); }
+    else if (!pts.length || !near(pts[pts.length - 1])) { const bad = aoPointProblem(w); aoMsg(bad); if (!bad) { pts.push(w); st.aoDraw.confirm = false; } drawMap(); }
     return;
   }
   if (st.deploy) {
@@ -956,7 +1115,9 @@ mapEl.addEventListener('click', (e) => {
     else if (inSector(w.x, w.y)) setDeployPt(w);
     return;
   }
-  st.sel = hit ? hit.id : null; st.expanded = st.sel;
+  // The planned position (ghost) of an order stands for its unit.
+  const ghost = hit ? null : [...st.orders.values()].find((o) => { const s = map.toScreen(o.x, o.y); return Math.hypot(s.x - px, s.y - py) < 26; });
+  st.sel = hit ? hit.id : ghost ? ghost.unitId : null; st.expanded = st.sel;
   refresh();
   rowEls.get(st.sel)?.scrollIntoView({ block: 'nearest' });
 });
@@ -989,8 +1150,7 @@ function toggleRow(id) {
 }
 $('units').addEventListener('click', (e) => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
-  if (e.target.closest('[data-abort]')) { abortOrder(li.dataset.id); li.focus(); }
-  else if (e.target.closest('[data-clear]')) { clearOrder(li.dataset.id); li.focus(); }
+  if (e.target.closest('button')) { if (unitAction(li.dataset.id, e.target) && !st.deploy) li.focus(); }
   else toggleRow(li.dataset.id);
 });
 $('units').addEventListener('dblclick', (e) => {
@@ -1050,9 +1210,20 @@ window.addEventListener('keydown', (e) => {
   const field = e.target.closest?.('input, textarea, select'), button = e.target.closest?.('button');
   if (e.key === 'Escape') {
     if (!$('exportMenu').hidden) showExport(false);
-    else if (st.aoDraw) cancelAo();
-    else if (st.aoEdit) cancelAoEdit();
-    else if (st.deploy) cancelDeploy();
+    // Esc steps back one level at a time; unsaved work needs a second Esc.
+    else if (st.aoDraw) {
+      const d = st.aoDraw;
+      if (d.pts.length && !d.confirm) { d.confirm = true; aoMsg(`ESC AGAIN DISCARDS ${d.pts.length} POINT${d.pts.length > 1 ? 'S' : ''}`); } else cancelAo();
+    } else if (st.aoEdit) {
+      const ed = st.aoEdit;
+      if (ed.sel != null) { ed.sel = null; renderAoEdit(); drawMap(); }
+      else if (ed.undo.length && !ed.confirm) { ed.confirm = true; aoEditMsg('UNSAVED CHANGES: ENTER SAVES, ESC AGAIN DISCARDS'); }
+      else cancelAoEdit();
+    } else if (st.deploy) {
+      const d = st.deploy;
+      if (d.pt) { d.pt = null; d.armed = false; d.note = ''; $('dpMgrs').value = ''; refresh(); $('dpMgrs').focus(); return; }
+      cancelDeploy();
+    }
     else if (!$('covHelp').hidden) { $('covHelp').hidden = true; $('covInfo').setAttribute('aria-expanded', 'false'); }
     else { st.sel = null; st.expanded = null; refresh(); }
     if (field) field.blur();
@@ -1068,17 +1239,21 @@ window.addEventListener('keydown', (e) => {
   if (st.aoEdit) {
     const ed = st.aoEdit, n = ed.pts.length, step = (e.shiftKey ? 10 : 1) * UI.aoNudgeM;
     const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-    if (e.key === 'Tab' && !button) { e.preventDefault(); aoEditMsg(''); ed.sel = ed.sel == null ? (e.shiftKey ? n - 1 : 0) : (ed.sel + (e.shiftKey ? n - 1 : 1)) % n; renderAoEdit(); drawMap(); return; }
+    if (e.key === 'Tab' && !button) { e.preventDefault(); aoEditMsg(''); ed.sel = ed.sel == null ? (e.shiftKey ? n - 1 : 0) : (ed.sel + (e.shiftKey ? n - 1 : 1)) % n; map.ensureVisible({ x0: ed.pts[ed.sel].x, x1: ed.pts[ed.sel].x, y0: ed.pts[ed.sel].y, y1: ed.pts[ed.sel].y }); renderAoEdit(); drawMap(); return; }
     if (e.key === 'Enter') { e.preventDefault(); saveAoEdit(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); aoEditDelete(); return; }
     if (NUDGE[e.key] && ed.sel != null) { e.preventDefault(); aoEditNudge(NUDGE[e.key][0] * step, NUDGE[e.key][1] * step); return; }
     if (e.key.toLowerCase() === 'm' && ed.sel != null) { e.preventDefault(); $('aoEditMgrs').focus(); $('aoEditMgrs').select(); return; }
   }
   const key = e.key.toLowerCase();
-  if (key === 'd') { st.deploy ? cancelDeploy() : startDeploy(); }
+  // preventDefault: the shortcut letter must not be typed into the field that gets the focus.
+  if (key === 'd') { e.preventDefault(); st.deploy ? cancelDeploy() : startDeploy(); }
+  else if (key === 'a' && st.deploy && !$('dpArm').hidden) armDeploy();
   else if (key === 'a') { st.aoDraw ? cancelAo() : startAo(); }
   else if (key === 'e') { if (!st.aoEdit) startAoEdit(); }
   else if (key === 'k') { e.shiftKey ? ackAll() : ackTop(); }
+  else if (key === 'x' && st.orders.has(st.sel) && !st.deploy) abortOrder(st.sel);          // selected unit: abort its order
+  else if (key === 'r' && st.units.has(st.sel) && ROLES[st.units.get(st.sel).role].deployable) { e.preventDefault(); startDeploy(null, st.sel); }   // ... give it a (new) target
   else if (key === 'n') setNight(!st.night);
   else if (key === 'f') map.fit();
   else if (e.key === '+' || e.key === '=') map.zoomBy(1.6);

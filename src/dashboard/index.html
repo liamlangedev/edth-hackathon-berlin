@@ -15,6 +15,13 @@
   <span id="hb" title="Time since the last message from the data source"></span>
   <span id="net"></span>
   <span class="grow"></span>
+    <button type="button" id="btnExport" aria-haspopup="true" aria-expanded="false" title="Download units, AO and coverage for other tools">EXPORT</button>
+    <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">FEED: OFF</button>
+    <div id="exportMenu" hidden>
+      <button type="button" data-fmt="cot">CoT XML <span>TAK / ATAK</span></button>
+      <button type="button" data-fmt="geojson">GeoJSON <span>GIS, web maps</span></button>
+      <button type="button" data-fmt="kml">KML <span>Google Earth, ATAK</span></button>
+    </div>
   <button type="button" id="btnNight" aria-pressed="false" title="Night mode: low-luminance display (N)">NIGHT <kbd>N</kbd></button>
   <span id="utc"></span>
 </header>
@@ -24,14 +31,6 @@
     <button type="button" id="btnDeploy" class="primary" title="Send a unit to a point on the map">DEPLOY <kbd>D</kbd></button>
     <button type="button" id="btnAo" title="Draw a new area of operations (A)">SET AO</button>
     <button type="button" id="btnAoEdit" title="Edit the area of operations: drag its points (E, or double-click its outline)">EDIT AO</button>
-    <span class="grow"></span>
-    <button type="button" id="btnExport" aria-haspopup="true" aria-expanded="false" title="Download units, AO and coverage for other tools">EXPORT</button>
-    <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">FEED</button>
-    <div id="exportMenu" hidden>
-      <button type="button" data-fmt="cot">CoT XML <span>TAK / ATAK</span></button>
-      <button type="button" data-fmt="geojson">GeoJSON <span>GIS, web maps</span></button>
-      <button type="button" data-fmt="kml">KML <span>Google Earth, ATAK</span></button>
-    </div>
     <span class="brk"></span>
     <span class="lbl">SHOW</span>
     <button type="button" data-layer="cov" title="Coverage shading">COVERAGE</button>
@@ -67,6 +66,7 @@
       <button type="button" id="covBase" disabled title="Accept the current predicted coverage as the new normal">SET BASELINE</button>
     </div>
     <div id="staleBanner" hidden></div>
+    <div id="unitMenu" class="ov" hidden></div>
     <div id="aoEditMsg" class="ov" role="status"></div>
     <div id="simmark" class="ov">SIMULATED DATA</div>
     <div id="zoom" class="ov">
@@ -107,7 +107,8 @@
       <h2>DEPLOY</h2>
       <div class="col"><div class="row"><i>UNIT</i><div class="chips" id="dpChips"></div></div></div>
       <div class="col">
-        <div class="row"><i><label for="dpMgrs">TO</label></i><span><input id="dpMgrs" type="text" placeholder="MGRS OR CLICK MAP" autocomplete="off" spellcheck="false"> <span id="dpNote" class="dim"></span></span></div>
+        <div class="row"><i><label for="dpMgrs">TO</label></i><span><input id="dpMgrs" type="text" placeholder="MGRS OR CLICK MAP" autocomplete="off" spellcheck="false" title="Type an MGRS reference (digits alone mean this grid square), Enter sets it. Arrow up / down changes the unit."> <button type="button" id="dpSuggest" title="Propose the position inside the AO that gives this unit the most coverage">SUGGEST</button></span></div>
+        <div class="row"><i></i><span id="dpNote"></span></div>
         <div class="row"><i>DIST</i><span id="dpDist"></span></div>
         <div class="row"><i>COV</i><span id="dpCov"></span></div>
         <div class="row"><i>LINK</i><span id="dpLink"></span></div>

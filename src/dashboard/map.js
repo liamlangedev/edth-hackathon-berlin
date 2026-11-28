@@ -16,7 +16,7 @@ const C = {
 const FONT = '"SF Mono","JetBrains Mono",Menlo,Consolas,monospace';
 
 // Screen padding kept free around the sector in the fitted view (gutters + overlays).
-const PAD = { l: 46, r: 62, t: 62, b: 72 };
+const PAD = { l: 46, r: 62, t: 64, b: 100 };   // gutter, zoom buttons, coverage bar, legend + POS + SIM label
 const GUT = { l: 38, b: 22 };   // grid-label gutters, always on screen (match --gl / --gb in style.css)
 const SYM = 1.3;                // unit symbol scale; 1 = 25 x 17 px frame
 const LBL = 12.5 * SYM + 7;     // label offset to the right of a symbol
@@ -65,7 +65,17 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true, 
   const calcFit = () => { kFit = Math.min(K_MAX, fitK(bounds)); };
   // Zooming out always reaches a view of the whole sector, however small the AO is.
   const kMin = () => Math.min(kFit, fitK({ x0: Math.min(0, bounds.x0), y0: Math.min(0, bounds.y0), x1: Math.max(S.w, bounds.x1), y1: Math.max(S.h, bounds.y1) })) * 0.5;
-  function setBounds(b, refit) { bounds = b; if (!W) return; calcFit(); if (refit || fitted) fit(); }
+  // The view only refits when asked to. Otherwise it is at most panned so that the new bounds are
+  // on screen (the operator did not ask for a different scale).
+  function setBounds(b, refit) { bounds = b; if (!W) return; calcFit(); if (refit) fit(); else ensureVisible(b); }
+  function ensureVisible(b) {
+    const x0 = sx(b.x0), x1 = sx(b.x1), y0 = sy(b.y1), y1 = sy(b.y0);
+    const L = PAD.l, T = PAD.t, Rt = W - PAD.r, B = H - PAD.b;
+    let dx = 0, dy = 0;
+    if (x1 - x0 <= Rt - L) dx = x0 < L ? L - x0 : x1 > Rt ? Rt - x1 : 0;
+    if (y1 - y0 <= B - T) dy = y0 < T ? T - y0 : y1 > B ? B - y1 : 0;
+    if (dx || dy) { fitted = false; ox += dx; oy += dy; changed(); }
+  }
 
   function resize() {
     const r = canvas.getBoundingClientRect();
@@ -599,6 +609,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true, 
       ctx.setLineDash([]);
       symbol(u, px, py, { planned: true });
       label(`${u.id} PLAN`, px + LBL, py - 7, C.accent, 13, 'left', true);
+      if (d.delta) label(d.delta, px + LBL, py + 10, d.delta[0] === '+' ? C.path : d.delta[0] === '\u00b1' ? C.text : C.bad, 12, 'left', true);
     } else {
       ctx.strokeStyle = C.accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(px - 9, py); ctx.lineTo(px + 9, py); ctx.moveTo(px, py - 9); ctx.lineTo(px, py + 9); ctx.stroke();
@@ -634,7 +645,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true, 
 
   resize();
   return {
-    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds, setTileSource,
+    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds, setTileSource, ensureVisible,
     toScreen: (x, y) => ({ x: sx(x), y: sy(y) }),
     scale: () => k, gridStep, zoom: () => k / kFit, satStatus,
     debugPlaced: () => placed.map((p) => ({ id: p.u.id, x: p.x, y: p.y, fan: p.fan })),
