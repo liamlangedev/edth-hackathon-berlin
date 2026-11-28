@@ -153,7 +153,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   const tileLat = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
   const tileScreen = (x, y, z) => { const l = toLocal(tileLat(y, z), tileLon(x, z)); return [sx(l.x), sy(l.y)]; };
 
-  function imageryLayer() {
+  function imageryLayer(night) {
     const mid = toGeo((W / 2 - ox) / k, S.h - (H / 2 - oy) / k);
     const z = Math.max(IMAGERY.minZoom, Math.min(IMAGERY.maxZoom, Math.round(Math.log2(156543.03392 * Math.cos((mid.lat * Math.PI) / 180) * k))));
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, drawn = 0;
@@ -176,7 +176,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (drawn) { ctx.fillStyle = `rgba(6,9,10,${IMAGERY.dim})`; ctx.fillRect(0, 0, W, H); }
+    if (drawn) { ctx.fillStyle = `rgba(6,9,10,${night ? IMAGERY.dimNight : IMAGERY.dim})`; ctx.fillRect(0, 0, W, H); }
   }
   // 'offline' while the most recent tile request failed, 'ok' once one has loaded since, else 'loading'.
   const satStatus = () => (lastFail > lastOk ? 'offline' : lastOk ? 'ok' : 'loading');
@@ -202,9 +202,9 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.globalAlpha = 1; ctx.setLineDash([]);
   }
 
-  function backdrop(sat) {
+  function backdrop(sat, night) {
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
-    if (sat) imageryLayer();
+    if (sat) imageryLayer(night);
     else { ctx.fillStyle = C.sector; ctx.fillRect(sx(0), sy(S.h), S.w * k, S.h * k); }
   }
 
@@ -296,9 +296,9 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   // Grid labels live in fixed gutters (left, bottom) so they stay readable when panned or zoomed.
   // MGRS numbering: 2 digits name a 1 km line, 3 digits a 100 m line.
-  function gutterLayer() {
+  function gutterLayer(night) {
     const step = gridStep(), a = toWorld(0, H), b = toWorld(W, 0);
-    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, GUT.l, H); ctx.fillRect(0, H - GUT.b, W, GUT.b);
+    ctx.fillStyle = night ? '#040403' : C.bg; ctx.fillRect(0, 0, GUT.l, H); ctx.fillRect(0, H - GUT.b, W, GUT.b);
     ctx.strokeStyle = '#2a383f'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(GUT.l + 0.5, 0); ctx.lineTo(GUT.l + 0.5, H - GUT.b + 0.5); ctx.lineTo(W, H - GUT.b + 0.5); ctx.stroke();
     const every = step === 100 ? 1 : k * 1000 >= 30 ? 1 : k * 1000 >= 15 ? 2 : 5;
@@ -307,12 +307,12 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.textAlign = 'center';
     for (const e of span(S.e0 + a.x, S.e0 + b.x, step * every)) {
       const x = sx(e - S.e0); if (x < GUT.l + 12 || x > W - 10) continue;
-      ctx.fillStyle = e % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(e), x, H - GUT.b / 2 + 1);
+      ctx.fillStyle = night ? '#6b6257' : e % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(e), x, H - GUT.b / 2 + 1);
     }
     ctx.textAlign = 'right';
     for (const n of span(S.n0 + a.y, S.n0 + b.y, step * every)) {
       const y = sy(n - S.n0); if (y < 8 || y > H - GUT.b - 6) continue;
-      ctx.fillStyle = n % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(n), GUT.l - 5, y);
+      ctx.fillStyle = night ? '#6b6257' : n % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(n), GUT.l - 5, y);
     }
   }
 
@@ -452,7 +452,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     last = sc;
     if (!W) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    backdrop(sc.layers.sat);
+    backdrop(sc.layers.sat, sc.night);
     if (sc.layers.cov && sc.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov);
     gridLayer();
     aoLayer(sc);
@@ -460,7 +460,11 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     linksLayer(sc);
     ordersLayer(sc);
     unitsLayer(sc);
-    gutterLayer();
+    if (sc.night) {   // low-luminance: scale every pixel down, slightly warm; hues are kept
+      ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = IMAGERY.nightTint; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    gutterLayer(sc.night);
   }
 
   function pick(px, py, units) {

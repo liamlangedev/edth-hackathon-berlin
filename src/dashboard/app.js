@@ -32,6 +32,7 @@ const st = {
   seq: 0,
   t0: Date.now(),
   lastMsg: 0,              // time of the last message from the source (heartbeat)
+  night: false,            // low-luminance display
 };
 let derived = { list: [], links: [], cov: null, paths: [], silent: true };
 // The jammer is part of the simulated scenario and independent of GPS jamming.
@@ -259,7 +260,7 @@ function drawMap() {
   map.render({
     units: derived.list, byId: st.units, links: derived.links, paths: derived.paths, cov: derived.cov,
     selId: st.sel, layers: st.layers, meshPrimary: st.cond.starlinkOff || !source.sim,
-    orders: [...st.orders.values()], deploy: st.deploy, ao: st.ao, aoDraw: st.aoDraw, env: env(),
+    orders: [...st.orders.values()], deploy: st.deploy, ao: st.ao, aoDraw: st.aoDraw, env: env(), night: st.night,
   });
 }
 
@@ -736,6 +737,16 @@ $('zoom').addEventListener('click', (e) => {
   const z = e.target.closest('button')?.dataset.zoom;
   if (z === 'in') map.zoomBy(1.6); else if (z === 'out') map.zoomBy(1 / 1.6); else if (z === 'fit') map.fit();
 });
+// Night mode: low-luminance palette for the panels (CSS) and a dimmed map (canvas). Kept across reloads.
+function setNight(on) {
+  st.night = on;
+  document.documentElement.classList.toggle('night', on);
+  $('btnNight').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('c2.night', on ? '1' : '0'); } catch { /* storage unavailable */ }
+  if (started) drawMap();
+}
+$('btnNight').addEventListener('click', () => setNight(!st.night));
+try { if (localStorage.getItem('c2.night') === '1') setNight(true); } catch { /* storage unavailable */ }
 $('btnAo').addEventListener('click', () => (st.aoDraw ? cancelAo() : startAo()));
 $('btnDeploy').addEventListener('click', () => (st.deploy ? cancelDeploy() : startDeploy()));
 
@@ -781,6 +792,7 @@ window.addEventListener('keydown', (e) => {
   if (key === 'd') { st.deploy ? cancelDeploy() : startDeploy(); }
   else if (key === 'a') { st.aoDraw ? cancelAo() : startAo(); }
   else if (key === 'k') { e.shiftKey ? ackAll() : ackTop(); }
+  else if (key === 'n') setNight(!st.night);
   else if (key === 'f') map.fit();
   else if (e.key === '+' || e.key === '=') map.zoomBy(1.6);
   else if (e.key === '-' || e.key === '_') map.zoomBy(1 / 1.6);
@@ -810,6 +822,7 @@ refresh();
 // Test hooks (URL only, no UI): ?sel=UAV-2 &fail=R-4 &gps=1 &jam=1 &stealth=1 &starlink=1 &silence=8 (source stops after 8 s)
 //   &hook=deploy:R-3:21000:3000[:confirm]   x/y in sector metres
 if (params.get('sel')) st.sel = st.expanded = params.get('sel');
+if (params.get('night')) setNight(true);
 if (params.get('gps')) setCond('gpsJam', true);
 if (params.get('jam')) setCond('jammer', true);
 if (params.get('feed')) setTimeout(() => setFeed(true), 2500);

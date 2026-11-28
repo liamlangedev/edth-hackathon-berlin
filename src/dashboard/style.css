@@ -25,6 +25,17 @@
   font-size: 15px;
 }
 @media (min-width: 1800px) { :root { font-size: 16px; } }
+/* Night mode: very low luminance, warm grey instead of white so dark adaptation survives.
+   Red and yellow keep their hue (dimmed) and stay the only saturated colours on screen.
+   The map canvas is dimmed to match in map.js. */
+:root.night {
+  --bg: #040403; --panel: #080706; --panel2: #0c0a09; --line: #1c1815; --line2: #2e2823;
+  --text: #857a6c; --hi: #a39584; --dim: #544c43;
+  --accent: #8f8474; --on-accent: #040403;
+  --recover: #3c8548; --warn: #a88200; --on-warn: #060400; --bad: #b3281f; --on-bad: #0a0302;
+  --ov: rgba(4, 4, 3, .93); --row-hover: #0b0a08; --row-sel: #14110e; --field: #050504;
+}
+:root.night #legend, :root.night #attrib { opacity: .6; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
@@ -69,6 +80,7 @@ button.tag { background: var(--text); color: var(--bg); }
 #net b.warn, #hb b.warn { color: var(--warn); } #net b.bad, #hb b.bad { color: var(--bad); }
 #hb { color: var(--dim); }
 #utc { text-align: right; color: var(--hi); font-size: 1.1rem; }
+#btnNight { min-height: 2.4rem; }
 #utc span { color: var(--dim); font-size: 1rem; }
 
 /* left panel */
@@ -142,7 +154,7 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min
 #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
 #mapwrap.deploying #map { cursor: crosshair; }
 .ov { position: absolute; background: var(--ov); border: 1px solid var(--line2); padding: .3rem .6rem; }
-#covstat { top: .5rem; left: calc(var(--gl) + .5rem); display: flex; align-items: center; gap: 1rem; white-space: nowrap; padding: .25rem .3rem .25rem .6rem; }
+#covstat { top: .5rem; left: calc(var(--gl) + .5rem); max-width: calc(100% - var(--gl) - 1.1rem); overflow: hidden; display: flex; align-items: center; gap: 1rem; white-space: nowrap; padding: .25rem .3rem .25rem .6rem; }
 #covText { display: flex; align-items: center; gap: 1rem; }
 #covstat b { font-weight: 400; color: var(--hi); } #covstat b.warn { color: var(--warn); } #covstat b.bad { color: var(--bad); }
 #covstat b.big { font-size: 1.3rem; font-weight: 700; }
@@ -155,8 +167,8 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min
 #toolHint .brk { flex-basis: 100%; height: 0; }
 #toolHint label, #toolHint span { color: var(--dim); }
 #toolHint #aoMsg { color: var(--bad); }
-#simmark { top: .5rem; right: .6rem; border-color: var(--text); color: var(--text); font-family: var(--ui); letter-spacing: .14em; pointer-events: none; }
-#zoom { top: 3rem; right: .6rem; padding: 0; display: flex; flex-direction: column; border: 0; background: none; gap: .25rem; }
+#simmark { bottom: calc(var(--gb) + 3rem); left: calc(var(--gl) + .5rem); border-color: var(--text); color: var(--text); font-family: var(--ui); letter-spacing: .14em; pointer-events: none; }
+#zoom { top: calc(var(--hit) + 1.5rem); right: .6rem; padding: 0; display: flex; flex-direction: column; border: 0; background: none; gap: .25rem; }
 #zoom button { background: var(--ov); font-family: var(--mono); padding: 0 .3rem; flex-direction: column; gap: 0; }
 #zoom kbd { border: 0; padding: 0; }
 #cursor { bottom: calc(var(--gb) + .5rem); left: calc(var(--gl) + .5rem); display: flex; align-items: center; gap: 1rem; pointer-events: none; }

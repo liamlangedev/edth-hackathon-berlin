@@ -15,6 +15,8 @@ export const IMAGERY = {
   attribution: 'Imagery \u00a9 Esri, Maxar, Earthstar Geographics, and the GIS User Community',
   minZoom: 6, maxZoom: 18,
   dim: 0.48,                 // dark overlay so symbols and coverage stay legible
+  dimNight: 0.66,            // ... in night mode
+  nightTint: 'rgb(150,134,118)', // the whole map is multiplied by this in night mode
 };
 
 // Link-budget assumptions (bare CC1101, 868 MHz, 38.4 kbit/s GFSK).
