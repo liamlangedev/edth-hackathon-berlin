@@ -22,7 +22,7 @@ const GUT = { l: 30, b: 18 };   // grid-label gutters, always on screen
 export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
   const ctx = canvas.getContext('2d');
   // View: k = px per metre, (ox, oy) = screen position of the sector's NW corner.
-  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, crossHatch = null, last = null;
+  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, crossHatch = null, stipple = [], last = null;
   let bounds = { x0: 0, y0: 0, x1: S.w, y1: S.h };   // what FIT shows (the AO)
 
   const sx = (x) => ox + x * k;
@@ -77,6 +77,13 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       return ctx.createPattern(p, 'repeat');
     };
     hatch = pattern(C.gapLine, false); crossHatch = pattern(C.jamLine, true);
+    // Marginal cells: a sparse yellow stipple instead of a wash, so the imagery stays readable.
+    stipple = [0.45, 0.7, 1].map((a, i) => {
+      const p = document.createElement('canvas'); p.width = p.height = 8 * dpr;
+      const pc = p.getContext('2d'); pc.scale(dpr, dpr);
+      pc.fillStyle = `rgba(${C.marginal},${a})`; pc.fillRect(1, 1, 1.5, 1.5); if (i === 2) pc.fillRect(5, 5, 1.5, 1.5);
+      return ctx.createPattern(p, 'repeat');
+    });
     if (fitted || !c) fit();
     else { ox = W / 2 - c.x * k; oy = H / 2 - (S.h - c.y) * k; clamp(); changed(); }
   }
@@ -190,7 +197,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     else { ctx.fillStyle = C.sector; ctx.fillRect(sx(0), sy(S.h), S.w * k, S.h * k); }
   }
 
-  // Coverage per AO cell: good = no tint, marginal = yellow (stronger the weaker the signal),
+  // Coverage per AO cell: good = no tint, marginal = sparse yellow stipple (denser the weaker the signal),
   // no link = red hatch, jammed = red cross-hatch on top. Cells are batched per style.
   function coverageLayer(cov, preview) {
     const g = cov.grid, cs = g.cell * k, show = preview || cov;
@@ -206,11 +213,11 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       if (show.jam[i]) jam.rect(x, y, cs, cs);
       if (preview && c !== cov.cls[i]) (c > cov.cls[i] ? better : worse).rect(x + 1.5, y + 1.5, cs - 3, cs - 3);
     }
-    marg.forEach((p, b) => { ctx.fillStyle = `rgba(${C.marginal},${0.08 + b * 0.09})`; ctx.fill(p); });
+    ctx.fillStyle = `rgba(${C.marginal},0.07)`; ctx.fill(marg[2]);   // only the band next to "no link" gets a tint
     ctx.fillStyle = C.gapFill; ctx.fill(none);
-    // Anchor the hatches to the map, not the screen, so they do not crawl while panning.
+    // Anchor the patterns to the map, not the screen, so they do not crawl while panning.
     const hx = ((ox % 8) + 8) % 8, hy = ((oy % 8) + 8) % 8;
-    for (const [pat, path] of [[hatch, none], [crossHatch, jam]]) {
+    for (const [pat, path] of [[stipple[0], marg[0]], [stipple[1], marg[1]], [stipple[2], marg[2]], [hatch, none], [crossHatch, jam]]) {
       ctx.save(); ctx.clip(path); ctx.translate(hx, hy); ctx.fillStyle = pat; ctx.fillRect(-hx, -hy, W + 8, H + 8); ctx.restore();
     }
     // Deploy preview: cells that would get better (white) or worse (red).

@@ -281,6 +281,7 @@ function syncDeployUi() {
   $('deploy').hidden = !st.deploy;
   $('mapwrap').classList.toggle('deploying', !!(st.deploy || st.aoDraw));
   $('btnDeploy').setAttribute('aria-pressed', String(!!st.deploy));
+  $('bottom').classList.toggle('deploying', !!st.deploy);
 }
 
 function previewCoverage() {
