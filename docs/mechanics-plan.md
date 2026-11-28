@@ -37,9 +37,19 @@ UNDERSIDE     flat base with four rubber feet
 
 **Visual features:** Give the cover a blunt taper with rounded edges. Reserve a flat **40 × 30 mm** exterior display patch for a fabric swatch labeled **PARACHUTE — MOCK** and a separate embossed **VALVE — MOCK** detail on the cover. The patch is display space, not a packed-parachute volume. Neither should be a functional compartment or have a release, servo linkage, or gas connection. If a button is installed, it is an electrical demo input only (changes the dashboard state). Display the party balloons on a separate stand next to the case; the balloons do not support the powered enclosure.
 
-## 3. CAD handoff and fit check
+## 3. Calculations and desktop simulation
+
+Run `python3 docs/mechanics-layout-check.py` from the repository root. It is a **nominal desktop layout calculator**, not a flight model. It checks whether the starting power-bank block, plug corridor, tray, boards and USB keep-out fit together. With the current starting values, the bank plus plug corridor needs **120 × 56 mm** in plan and **29 mm** in height including the strap allowance. The deck needs **130 mm** of width including a 20 mm USB-plug corridor, leaving only **1.5 mm** below the 22 mm board keep-out after tray and strap allowance. Treat these as warnings to check in CAD, not as a guaranteed fit.
+
+For desk stability, the script gives a transparent estimate: at an assumed rubber/desk friction coefficient of **0.3**, a **1 N** sideways button press needs roughly **340 g** of supported mass to avoid sliding. That is only an estimate; weigh the assembled node, test it on the actual desk, and replace the assumption with measured behavior. Do not use this for impact or landing calculations.
+
+Jan should iterate the CAD until the measured blocks and plug corridors have clearance, then perform a **desk acceptance simulation**: place the complete case on the demo table, press the button ten times from its normal access direction, open/close the lid twice, and inspect for board movement or trapped cables. A failed fit or moving board means change the geometry, not hide the problem with tape. Record the measured mass, actual fit results, and any changes to wall/tray dimensions.
+
+The electronics team should compare the same short bench packet test with the enclosure open and closed. Report pass/fail and the test setup; this is not a range, ruggedness, jamming, or flight qualification. No 30 km drop dispersion, parachute landing, placement, or front-line mesh calculations are part of this branch.
+
+## 4. CAD handoff and fit check
 
 1. **Block out:** Put the measured hardware and fully inserted plugs into the CAD assembly. Share one top view and one cutaway in mm for an electronics-team fit review.
 2. **Print for fit:** Print the lip/port coupon, then the base and cover. Make sure the actual USB cable can be plugged and unplugged with the lid closed and the antenna lead isn't pinched. Confirm the bank can be removed without dismounting either board.
 3. **Accept on the bench:** The case sits flat and doesn't slide under a normal button press. Open and close it twice: boards and bank remain secured, no wires get trapped, and nothing can touch exposed board pins. With the intended power source and lid fitted, run the same bench radio check once with the case open and once closed; report any difference, don't claim range or ruggedness.
-4. **Hand over:** Editable native/source CAD, STEP assembly, print files for both pieces (STL or 3MF), one dimensioned drawing or screenshot, and a short list of hardware and fit changes. Record the exact board and power-bank variants that were checked.
+4. **Hand over:** Editable native/source CAD, STEP assembly, print files for both pieces (STL or 3MF), one dimensioned drawing or screenshot, the updated layout-check inputs/results, and a short list of hardware and fit changes. Record the exact board and power-bank variants that were checked.
