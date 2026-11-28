@@ -32,17 +32,17 @@ g = json.load(open('out/rig.json')); BAYS = [tuple(b) for b in g['BAYS']]; XB, Y
 def mv(m, x=0, y=0, z=0): m = m.copy(); m.apply_translation((x, y, z)); return m
 def rot180(m): m = m.copy(); m.apply_transform(RMx(m_.pi, [0, 0, 1])); m.apply_translation((XB, YM, 0)); return m
 base, lid, cup, kl, arm = (Ld(n) for n in ('box_01_unterteil', 'box_02_deckel', 'box_04_schirmbecher', 'box_05_becher_klappe', 'box_03_ausloese_arm'))
-C = {'ref_esp32': '#3C3489', 'ref_cc1101_e07': '#185FA5', 'ref_ky038_big_sound': '#0F6E56', 'ref_lipo_500mAh': '#BA7517',
+C = {'ref_esp32': '#3C3489', 'ref_cc1101_e07': '#185FA5', 'ref_ky038_big_sound': '#0F6E56', 'ref_lipo_1s_1200mAh': '#BA7517', 'ref_wandler': '#7a2e8e',
      'ref_servo_sg90': '#2E6FB7', 'ref_ky009_led': '#D4537E', 'ref_antenne_draht': '#B87333'}
 refs = [(Ld(n), c) for n, c in C.items()]
 render('out/final_box_geschlossen.png', [(base, '#C8C6BD'), (lid, '#B4B2A9'), (cup, '#B4B2A9'), (kl, '#E8742A')],
-       [('LED-Fenster seitlich', (0, 35.95, 20.7), (-300, -170)), ('Antennenwand 4,7 mm (für externe Antenne, optional)', (-2.5, 43.6, 6.3), (-330, 160)),
+       [('LED-Fenster seitlich', (0, 21.45, 20.7), (-300, -170)), ('Geschlossene Antennenkappe (SMA-Stutzen innen)', (-5, 43.6, 16), (-330, 160)),
         ('Schnapphaken im Wandfenster', (33, 0, 27), (-120, 200)), ('Schirmbecher-Klappe', (53, 38, 34), (60, -220)), ('Laschenschlitz für das Rig', (94, 55, 34), (150, -150))],
-       az=-128, el=24, dist=420, tgt=(45, 33, 14), title='Finale Sensor-Box im Crate-Stil: 107 × 71 × 34 mm, ca. 105 g')
+       az=-128, el=24, dist=420, tgt=(45, 33, 14), title='Finale Sensor-Box im Crate-Stil: 107 × 71 × 34 mm, ca. 120 g')
 lid_up = lid.copy(); lid_up.apply_transform(RMx(m_.pi, [1, 0, 0], [0, 33.6, 17])); lid_up.apply_translation((0, 84, -34 + 7.7))
 cup_up = cup.copy(); cup_up.apply_transform(RMx(m_.pi, [1, 0, 0], [0, 33.6, 17])); cup_up.apply_translation((0, 84, -34 + 7.7))
 render('out/final_box_offen.png', [(base, '#C8C6BD'), (lid_up, '#B4B2A9'), (cup_up, '#E8742A'), (arm, '#E8742A')] + refs,
-       [('Kontroll-LED an der Seitenwand (Schiene)', (4.5, 36, 26), (-450, -60)), ('Antennendraht ~17 cm in Clips', (50, 61.5, 31.4), (-150, -250)),
+       [('Kontroll-LED an der Seitenwand (Schiene)', (4.5, 21, 26), (-450, -60)), ('Antennendraht ~17 cm in Clips', (50, 61.5, 31.4), (-150, -250)),
         ('Kabeltunnel unter den Servo-Stützen', (90, 62, 3), (170, -120)), ('Schnapphaken', (33, 84 + 1.5, 4), (-300, -140)),
         ('Draht-Clips am Deckel', (44, 84 + 6.2, 2), (140, -200))],
        az=-62, el=50, dist=460, tgt=(52, 70, 8), title='Innen: LED seitlich, Antenne innen als Draht, Servokabel unten durch')
@@ -51,8 +51,8 @@ from lib import U
 mod, br = Ld('rig_01_modul_2er'), Ld('rig_02_bruecke_4er')
 it2 = [(mod, '#185FA5')] + [(b, '#C8C6BD') for b in boxes]
 render('out/final_rig_2er.png', it2, [('2er-Modul, ca. 34 g', (51, 0, 40), (-200, -230)), ('2 Klettgurt-Schlitze', (27.6, 69.8, 40), (-330, -60))],
-       az=-50, el=-28, dist=520, tgt=(52, 70, 20), title='2 Boxen: ein Modul, ca. 250 g gesamt')
+       az=-50, el=-28, dist=520, tgt=(52, 70, 20), title='2 Boxen: ein Modul, ca. 280 g gesamt')
 it4 = [(mod, '#185FA5'), (rot180(mod), '#185FA5'), (br, '#E8742A')] + [(b, '#C8C6BD') for b in boxes] + [(rot180(b), '#C8C6BD') for b in boxes]
 render('out/final_rig_4er.png', it4, [('2 gleiche Module, eins um 180° gedreht', (60, 0, 40), (-260, -200)), ('Brücke mit Stiften + Gurtschlitzen', (108, 70, 43), (120, -250))],
-       az=-50, el=35, dist=700, tgt=(108, 70, 20), title='4 Boxen: 2 Module + Brücke, ca. 510 g gesamt')
+       az=-50, el=35, dist=700, tgt=(108, 70, 20), title='4 Boxen: 2 Module + Brücke, ca. 570 g gesamt')
 print('ok')

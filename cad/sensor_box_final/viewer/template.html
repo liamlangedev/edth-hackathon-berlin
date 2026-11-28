@@ -50,7 +50,7 @@ ul.leg li{display:flex;align-items:center;gap:8px}ul.leg i{width:14px;height:14p
 <body>
 <header>
   <div><h1>Sensor-Drop: Box im Crate-Stil und Abwurf-Rig</h1><p>Drehen, zoomen, öffnen und abwerfen. Das Modell ist das finale Druckmodell.</p></div>
-  <div class="kpi"><div><b>107 × 71 × 34 mm</b>Box außen</div><div><b>ca. 105 g</b>pro Box</div><div><b>1 h 42 min</b>Druck pro Box</div><div><b>250 / 510 g</b>2 bzw. 4 Boxen</div></div>
+  <div class="kpi"><div><b>107 × 71 × 34 mm</b>Box außen</div><div><b>ca. 120 g</b>pro Box</div><div><b>1 h 45 min</b>Druck pro Box</div><div><b>280 / 570 g</b>2 bzw. 4 Boxen</div></div>
 </header>
 <main>
   <div class="stage" id="stage"><div class="load" id="load">Modell wird geladen …</div><div class="hint">Ziehen = drehen · Scrollen/Pinch = zoomen · Rechts ziehen = verschieben</div></div>
@@ -82,10 +82,10 @@ ul.leg li{display:flex;align-items:center;gap:8px}ul.leg i{width:14px;height:14p
 {
 const G = __GEO__;
 const COL = {box_01_unterteil:'#5b6638',box_02_deckel:'#66713f',box_04_schirmbecher:'#66713f',box_05_becher_klappe:'#e8742a',box_03_ausloese_arm:'#e8742a',
-  ref_esp32:'#3c3489',ref_dupont_esp32:'#2a2a2a',ref_cc1101_e07:'#185fa5',ref_ky038_big_sound:'#0f6e56',ref_ky009_led:'#d4537e',ref_lipo_500mAh:'#ba7517',
+  ref_esp32:'#3c3489',ref_dupont_esp32:'#2a2a2a',ref_cc1101_e07:'#185fa5',ref_ky038_big_sound:'#0f6e56',ref_ky009_led:'#d4537e',ref_lipo_1s_1200mAh:'#ba7517',ref_wandler:'#7a2e8e',
   ref_servo_sg90:'#2e6fb7',ref_antenne_draht:'#c27c3a',rig_01_modul_2er:'#2c3036',rig_02_bruecke_4er:'#8a5a2b'};
 const LEG = [['Gehäuse (Crate)','#5b6638'],['Klappe Schirmbecher / Auslöse-Arm','#e8742a'],['ESP32','#3c3489'],['CC1101 Funk','#185fa5'],['Antennendraht 17 cm','#c27c3a'],
-  ['KY-038 Mikrofon','#0f6e56'],['KY-009 Kontroll-LED','#d4537e'],['LiPo','#ba7517'],['SG90 Servo','#2e6fb7'],['Rig-Modul','#2c3036'],['Brücke (4er)','#8a5a2b']];
+  ['KY-038 Mikrofon','#0f6e56'],['KY-009 Kontroll-LED','#d4537e'],['LiPo 1S 1000–1200 mAh','#ba7517'],['Spannungswandler','#7a2e8e'],['SG90 Servo','#2e6fb7'],['Rig-Modul','#2c3036'],['Brücke (4er)','#8a5a2b']];
 document.getElementById('leg').innerHTML = LEG.map(([t,c])=>`<li><i style="background:${c}"></i>${t}</li>`).join('');
 const stage = document.getElementById('stage'), load = document.getElementById('load');
 const R = new THREE.WebGLRenderer({antialias:true,alpha:true}); R.setPixelRatio(Math.min(devicePixelRatio,2)); stage.prepend(R.domElement);
@@ -101,7 +101,7 @@ function inst(n){ const m = new THREE.Mesh(T[n], mat(n)); m.userData.n = n; retu
 const SH = G.SHAFT;
 function makeBox(){
   const b = new THREE.Group(), lidG = new THREE.Group(), pivot = new THREE.Group();
-  ['box_01_unterteil','ref_esp32','ref_cc1101_e07','ref_ky038_big_sound','ref_ky009_led','ref_lipo_500mAh','ref_servo_sg90'].forEach(n=>b.add(inst(n)));
+  ['box_01_unterteil','ref_esp32','ref_cc1101_e07','ref_ky038_big_sound','ref_ky009_led','ref_lipo_1s_1200mAh','ref_wandler','ref_servo_sg90'].forEach(n=>b.add(inst(n)));
   const ant = inst('ref_antenne_draht'); b.add(ant);
   ['box_02_deckel','box_04_schirmbecher','box_05_becher_klappe'].forEach(n=>lidG.add(inst(n))); b.add(lidG);
   const arm = inst('box_03_ausloese_arm'); arm.position.set(-SH[0],-SH[1],0); pivot.add(arm); pivot.position.set(SH[0],SH[1],0); b.add(pivot);

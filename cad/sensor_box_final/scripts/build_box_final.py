@@ -47,7 +47,8 @@ B = {   # Platinen (x0, y0, laenge, breite, z_unten)
     'cc1101': (X0 + 2.6, X0 + 34.5, 30.0, 15.0, ZB_CC),   # E07-M1101D, umgedreht: Stifte nach oben, SMA an der Wand
     'ky038':  (X0 + 61.0, X0 + 2.0, 36.0, 15.0, ZB),
 }
-LIPO = (X0 + 36.0, X0 + 32.0, 35.0, 30.0, 5.0)
+LIPO = (38.7, 34.3, 40.0, 30.0, 13.0)                   # 1S-LiPo bis 40 x 30 x 13 mm (1000-1200 mAh)
+Z_RIB = FLOOR + 2.0
 MIC = (B['ky038'][0] + 30.5, B['ky038'][1] + 7.5)
 SMA = (B['cc1101'][1] + B['cc1101'][3] / 2, ZB_CC + 0.8)   # (y, z) der SMA-Achse
 CHUTE = (52.0, 38.0)
@@ -66,8 +67,25 @@ for n, (x, y, l, w, zb) in B.items():
     cut.append(sbox(x + l * 0.35, y - 2, x + l * 0.65, y + w + 2))
     feat.append(ext(fence.difference(unary_union(cut)), FLOOR, zb + 1.6 + 0.8))
 lx, ly, ll, lw, lh = LIPO
-lf = sbox(lx - 1.2, ly - 1.2, lx + ll + 1.2, ly + lw + 1.2).difference(sbox(lx - 0.3, ly - 0.3, lx + ll + 0.3, ly + lw + 0.3))
-feat.append(ext(lf.difference(unary_union([sbox(lx + ll * 0.3, ly - 2, lx + ll * 0.7, ly + lw + 2), sbox(lx - 2, ly + 3, lx + 0.5, ly + 10)])), FLOOR, FLOOR + 3.0))
+# Akkufach: Rahmen 6 mm hoch, Auflagerippen mit Kabelbinder-Kanal darunter (Binder laeuft laengs um den Akku)
+BAY = (36.0, 32.9, 81.2, W - WALL + 0.05)
+bf = sbox(BAY[0], BAY[1], BAY[2], BAY[3]).difference(sbox(BAY[0] + 1.2, BAY[1] + 1.2, BAY[2] - 1.2, BAY[3] + 1))
+bf = bf.difference(unary_union([sbox(BAY[0] - 1, ly + 12, BAY[2] + 1, ly + 18), sbox(lx + 8, BAY[1] - 1, lx + 14, BAY[1] + 2)]))   # Binder- und Kabelluecken
+feat.append(ext(bf, FLOOR, FLOOR + 6.0))
+for (y0, y1) in ((ly + 1, ly + 11), (ly + 19, ly + 29)):
+    for xx in (lx + 2, lx + 13, lx + 24, lx + 35):
+        feat.append(box(xx, xx + 3, y0, y1, FLOOR - 0.01, Z_RIB))
+# Halter Spannungswandler (Mini-360 o. ae., bis 18 x 12 mm), Kabelbinder-Schlitze
+CONV = (61.0, 20.6, 18.0, 12.0)
+cf = sbox(CONV[0] - 1.2, CONV[1] - 1.2, CONV[0] + CONV[2] + 1.2, CONV[1] + CONV[3] + 1.2).difference(sbox(CONV[0] - 0.2, CONV[1] - 0.2, CONV[0] + CONV[2] + 0.2, CONV[1] + CONV[3] + 0.2))
+cf = cf.difference(unary_union([sbox(CONV[0] + 6, CONV[1] - 2, CONV[0] + 12, CONV[1] + CONV[3] + 2), sbox(CONV[0] - 2, CONV[1] + 3, CONV[0] + CONV[2] + 2, CONV[1] + 9)]))
+feat.append(ext(cf, FLOOR, FLOOR + 3.5))
+# CC1101: Rastnasen auf den Laengsrahmen (Modul haelt ohne Antennenmutter)
+_cx, _cy, _cl, _cw, _cz = B['cc1101']
+for yy, d in ((_cy - 0.2, 1), (_cy + _cw + 0.2, -1)):
+    for xs in (_cx + 9, _cx + 19):
+        feat.append(hull([(x, y, z) for x in (xs, xs + 4) for (y, z) in ((yy - d * 1.0, _cz + 1.65), (yy + d * 0.7, _cz + 1.65), (yy + d * 0.0, _cz + 2.6), (yy - d * 1.0, _cz + 2.6))]))
+        feat.append(box(xs, xs + 4, *sorted((yy - d * 1.0, yy - d * 0.0)), FLOOR, _cz + 2.6))
 # Servo-Tasche: Fuss-Rahmen + Laschenstuetzen mit Kabelbinder-Loch
 sf = sbox(SV_X - 1.2, SV_Y - 1.2, SV_X + 12.2 + 1.2, SV_Y + 22.8 + 1.2).difference(sbox(SV_X - 0.2, SV_Y - 0.2, SV_X + 12.4, SV_Y + 23.0))
 feat.append(ext(sf.difference(unary_union([sbox(SV_X + 2, SV_Y + 20, SV_X + 10.2, SV_Y + 26), sbox(SV_X + 2, SV_Y - 3, SV_X + 10.2, SV_Y + 1)])), FLOOR, FLOOR + 4.0))   # beide Enden offen fuers Servokabel
@@ -79,14 +97,14 @@ for (y0, y1, ty0, ty1) in ((SV_Y - 4.5, SV_Y - 0.3, SV_Y - 2.4, SV_Y + 0.1), (SV
                          box(SV_X - 1, SV_X + 13.2, ty0, ty1, FLOOR - 0.01, FLOOR + 4.5)]))                      # Kabeltunnel am Boden
 # Antennen-Flansch: Wand an der SMA-Buchse auf 2,2 mm verstaerkt
 feat.append(box(WALL - 0.1, WALL + 0.6, SMA[0] - 8, SMA[0] + 8, FLOOR, SMA[1] + 8))
-SMA_OUT = 2.5
-feat.append(box(-SMA_OUT, 0.01, SMA[0] - 7.5, SMA[0] + 7.5, 0, SMA[1] + 7.5))                      # Klemmflaeche aussen
+SMA_OUT = 5.0                                                                                    # geschlossene Kappe fuer den SMA-Stutzen
+feat.append(box(-SMA_OUT, 0.01, SMA[0] - 7.5, SMA[0] + 7.5, 0, ZT))                                 # Antennenkappe aussen, volle Hoehe
 # Kabelbinder-Oesen am Boden
 def tie(cx, cy, ang=0):
     a = box(-4, 4, -3, 3, 0, 4.0)
     a = D(a, [box(-5, 5, -1.9, 1.9, -0.1, 2.0)])          # Tunnel fuer Kabelbinder bis 3,6 mm
     a.apply_transform(RM(math.radians(ang), [0, 0, 1])); a.apply_translation((cx, cy, FLOOR - 0.01)); return a
-TIES = [(14.0, 58.5, 0), (28.0, 58.5, 0), (66.0, 26.0, 90), (78.0, 61.0, 0), (78.0, 31.0, 0)]
+TIES = [(14.0, 58.5, 0), (28.0, 58.5, 0), (84.5, 27.0, 90)]
 feat += [tie(*t) for t in TIES]
 # Kabelhaken oben an der Rueckwand (und einer an der linken Wand)
 def hook_back(cx):
@@ -99,9 +117,9 @@ feat += [hook_back(x) for x in (20.0, 45.0, 72.0)]
 feat.append(U([box(WALL - 0.1, WALL + 5.0, 54.0, 60.0, 21.0, 22.6), box(WALL + 4.0, WALL + 5.0, 54.0, 60.0, 22.6, 25.6),
                hull([(x, y, z) for y in (54.0, 60.0) for (x, z) in ((WALL - 0.1, 15.5), (WALL - 0.1, 21.0), (WALL + 5.0, 21.0))])]))
 # Kontroll-LED KY-009: senkrecht an der linken Wand, LED zeigt durchs Seitenfenster, von oben einschieben
-LED_Y = (26.7, 45.2); LED_Z = (13.2, 28.2); LED_C = (35.95, 20.7)
-feat += [box(WALL - 0.1, 3.6, 26.0, 44.5, 12.6, 14.2), box(3.6, 5.4, 26.0, 45.5, 12.6, 13.2), box(5.4, 6.4, 31.5, 44.5, 12.6, 15.5),
-         D(box(WALL - 0.1, 6.4, 44.5, 47.0, 12.6, 28.5), [box(3.6, 5.4, 44.4, 45.5, 13.1, 29)])]
+LED_Y = (12.2, 30.7); LED_Z = (13.2, 28.2); LED_C = (21.45, 20.7)
+feat += [box(WALL - 0.1, 3.6, 12.0, 30.5, 12.6, 14.2), box(3.6, 5.4, 11.0, 30.5, 12.6, 13.2), box(5.4, 6.4, 12.0, 27.5, 12.6, 15.5),
+         D(box(WALL - 0.1, 6.4, 9.5, 12.0, 12.6, 28.5), [box(3.6, 5.4, 11.0, 12.1, 13.1, 29)])]
 def vclip(cx, zc):                                                                   # senkrechter Clip, Draht laeuft in z
     yw = W - WALL
     c = box(cx - 2.0, cx + 2.0, yw - 3.0, yw + 0.1, zc - 1.5, zc + 1.5)
@@ -128,7 +146,7 @@ cut = []
 ex, ey, el, ew, _ = B['esp32']
 cut.append(box(-3, WALL + 0.5, ey + ew / 2 - 5.5, ey + ew / 2 + 5.5, ZB - 0.4, ZBT + 4.6))          # USB-C
 cut.append(box(-1, WALL + 0.7, LED_C[0] - 3.0, LED_C[0] + 3.0, LED_C[1] - 2.0, LED_C[1] + 2.0))           # LED-Fenster seitlich
-cut.append(cylx(3.25, -SMA_OUT - 1, WALL + 0.7, cy=SMA[0], cz=SMA[1], sec=40))                       # SMA-Gewinde 1/4", Wand gesamt 4,7 mm
+cut += [cylx(3.4, -SMA_OUT + 1.0, WALL + 0.7, cy=SMA[0], cz=SMA[1], sec=40), box(-SMA_OUT + 1.0, WALL + 0.7, SMA[0] - 3.4, SMA[0] + 3.4, SMA[1], ZT + 1)]   # Schlitz von oben, aussen 1 mm geschlossen
 SNAP_X = (33.0, 60.0)
 Z_C = ZT - 4.2                                                                       # Rastkante
 for xs in SNAP_X:                                                                    # Rastfenster durch die Wand
@@ -211,13 +229,13 @@ refs = {
  'ref_cc1101_e07': U([board('cc1101', [box(cx + 6, cx + 24, cy + 2, cy + 13, czb - 2.5, czb)]),           # Abschirmblech nach unten
                       box(cx + cl - 6, cx + cl - 1, cy + 2.5, cy + 12.5, czb + 1.6, czb + 4.1),  # Stiftleiste oben
                       box(cx - 1.6, cx + 0.4, SMA[0] - 4.75, SMA[0] + 4.75, SMA[1] - 4.75, SMA[1] + 4.75),          # SMA-Flansch
-                      cylx(3.17, -7.5, cx - 1.6, cy=SMA[0], cz=SMA[1], sec=32)]),                                  # SMA-Gewinde durch die Wand
- 'ref_antenne_sma': U([cylx(4.6, -12.5, -SMA_OUT - 0.01, cy=SMA[0], cz=SMA[1], sec=6), cylx(3.0, -62.5, -12.5, cy=SMA[0], cz=SMA[1], sec=24)]),
+                      cylx(3.17, -3.5, cx - 1.6, cy=SMA[0], cz=SMA[1], sec=32)]),                                  # SMA-Gewinde durch die Wand
  'ref_ky038_big_sound': board('ky038', [cylz(4.85, ZBT, ZBT + 6.7, cx=MIC[0], cy=MIC[1], sec=32),
                                         box(B['ky038'][0] + 12, B['ky038'][0] + 22, B['ky038'][1] + 2.5, B['ky038'][1] + 12.5, ZBT, ZBT + 5.0)]),
  'ref_ky009_led': U([box(3.7, 5.3, *LED_Y, *LED_Z), box(2.1, 3.7, LED_C[0] - 2.5, LED_C[0] + 2.5, LED_C[1] - 2.5, LED_C[1] + 2.5),
-                     box(4.0, 5.0, 19.0, LED_Y[0], 17.0, 24.0), box(3.2, 5.8, 9.0, 19.0, 16.5, 24.5)]),
- 'ref_lipo_500mAh': box(lx, lx + ll, ly, ly + lw, FLOOR, FLOOR + lh),
+                     box(4.0, 5.0, LED_Y[1], LED_Y[1] + 7.3, 17.0, 24.0), box(3.2, 5.8, LED_Y[1] + 7.3, LED_Y[1] + 17.3, 16.5, 24.5)]),
+ 'ref_lipo_1s_1200mAh': box(lx, lx + ll, ly, ly + lw, Z_RIB, Z_RIB + lh),
+ 'ref_wandler': box(CONV[0], CONV[0] + CONV[2], CONV[1], CONV[1] + CONV[3], FLOOR, FLOOR + 5.0),
  'ref_servo_sg90': U([box(SV_X, SV_X + 12.2, SV_Y, SV_Y + 22.8, FLOOR, FLOOR + 22.7),
                       box(SV_X, SV_X + 12.2, SV_Y - 4.7, SV_Y + 22.8 + 4.7, TAB_Z, TAB_Z + 2.5),
                       cylz(5.9, FLOOR + 22.6, FLOOR + 26.7, cx=SHAFT[0], cy=SHAFT[1], sec=40),
