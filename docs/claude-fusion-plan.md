@@ -1,5 +1,7 @@
 # Erste Software-Etappe — `fusion-all`
 
+**Direkter Implementierungsauftrag für den nächsten Claude:** [claude-implementation-handoff.md](claude-implementation-handoff.md). Er führt den aktiven TODO in acht aufeinander aufbauende Softwarephasen mit Datenverträgen, betroffenen Dateien, Migration und Abnahmefällen über. Der Einstieg im Repository ist [CLAUDE.md](../CLAUDE.md).
+
 **Aktualisierung vom 28. November 2026.** Die [aktuelle Produktidee](product-direction.md) umfasst das große, kostengünstige Mesh, den vorgeschlagenen Mechanismus und die gemeinsame Plattform. Dieser Plan beschreibt die erste Software-Etappe für Datenannahme und Beobachtbarkeit. Die [Hardware-/Software-Übergabe](hardware-software-handoff.md) definiert den nächsten gemeinsamen Anschluss. Laut Team läuft CC1101 bereits, Firmware und Ausgabeformat müssen dem Softwareteil noch vorliegen.
 
 **Purpose:** Build one offline platform that combines real ESP32/CC1101 tabletop nodes, a geographic station view, a packet-observability dashboard, actual sensor modules, recorded bench runs, and evidence-backed diagnostic suggestions. These are implementation goals with an explicit verification status for each feature.
@@ -320,6 +322,6 @@ Each review must give file/test references, severity, reproducible finding, acce
 
 ## 10. Claude Code instruction
 
-> Read `docs/product-direction.md`, `docs/hardware-software-handoff.md`, and this first-stage implementation plan. Fetch latest refs and report SHAs/working tree before coding. Do not merge branches blindly. Hardware owner controls verified CC1101 board/pinout/packet configuration; Jan owns CAD. Implement the real CC1101 tabletop receiver and dashboard using actual received packets, then one controlled forwarding hop if needed. Replay only genuine captured logs; never fabricate live sensor/radio values. Start disconnected if hardware is absent. Keep artificial failure analysis isolated from measured state. Implement one phase per PR with tests/run commands. Do not implement operational drone control, physical route/coverage/placement/drop optimization, jamming/EW resistance/evasion, concealment, targeting, or weather-driven deployment. If asked, stop and request a benign lab scope.
+> Begin with `CLAUDE.md` and `docs/claude-implementation-handoff.md`. Inspect the current code and working tree, preserve existing data and API callers, and implement the documented phases with their acceptance evidence. Start with runs, expected inventory and the persistent station list. Keep missing hardware details visible while continuing independent software work. Use `docs/hardware-software-handoff.md` to obtain the actual firmware output and record real integration separately from software fixtures. Report functionality reachable through the documented application entry point and the verification still pending.
 
 At each milestone report changed paths, exact command/tests/results, hardware actually used, provenance mode, assumptions, limits and failures. Never say “works” without running the test.

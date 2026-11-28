@@ -1,5 +1,6 @@
 # Docs
 
+- [Implementierungsauftrag für den nächsten Claude](claude-implementation-handoff.md) — acht Phasen mit Datenvertrag, Migration, geografischer Ansicht, Erfolgsprüfung und Übergabe.
 - [Lokales Dashboard, Anschluss und API](local-platform.md)
 - [Systemreview der Laptop-Plattform](platform-review.md)
 
