@@ -92,6 +92,41 @@ test("documented CC1101 receiver output (fixture, not a capture) is parsed witho
   assert.equal(out.toString().trim(), "ok");
 });
 
+test("new CC1101 base output keeps the immediate input and unknown source time", () => {
+  const fixture = fs.readFileSync(path.join(__dirname, "..", "data", "fixtures", "cc1101-base-serial-synthetic.txt"));
+  const events = splitInChunks(fixture, [1, 7, 31]).map(toEvent);
+  const [ready, got, repeat, crc] = events;
+  assert.equal(ready.note, "Statusmeldung der Basis");
+  assert.equal(got.kind, "telemetry");
+  assert.equal(got.format, "cc1101-base-serial@9b9979b");
+  assert.equal(got.nodeId, "cc1101-base-input:2");
+  assert.equal(got.messageId, "50");
+  assert.equal(got.generatedAt, null);
+  assert.equal(got.bootId, undefined);
+  assert.deepEqual(got.reportedPath, []);
+  assert.deepEqual(got.readings.map((r) => [r.module, r.channel, r.value, r.unit ?? null]), [
+    ["forwarded", "source-uptime", 125, "s"],
+    ["rx-link", "rssi", -24.75, "dBm"],
+    ["rx-link", "lqi", 14, null],
+  ]);
+  assert.deepEqual(got.receiverStats, { requests: 14 });
+  assert.match(got.raw, /^REQUEST from node 2/);
+  assert.equal(repeat.kind, "raw");
+  assert.match(repeat.note, /Wiederholung/);
+  assert.equal(crc.kind, "raw");
+  assert.match(crc.parserError, /CRC/);
+  const script = "import json,sys; sys.path.insert(0,'src'); import domain; [domain.validate_event(e) for e in json.load(sys.stdin)]; print('ok')";
+  const out = execFileSync("python", ["-c", script], { input: JSON.stringify(events), cwd: path.join(__dirname, "..") });
+  assert.equal(out.toString().trim(), "ok");
+});
+
+test("malformed or out-of-range base input is kept as raw evidence", () => {
+  const line = "REQUEST from node 256  sound #50  value=125  RSSI=-24.75 dBm  LQI=14   total=14";
+  assert.equal(toEvent({ type: "line", text: line }).kind, "raw");
+  assert.equal(toEvent({ type: "line", text: line.replace("256", "2").replace("125", "65536") }).kind, "raw");
+  assert.equal(toEvent({ type: "line", text: line.replace("  total=14", "") }).kind, "raw");
+});
+
 test("unknown text and foreign JSON stay raw evidence", () => {
   assert.equal(toEvent({ type: "line", text: "hello" }).parserError, "Format noch nicht zugeordnet");
   assert.equal(toEvent({ type: "line", text: '{"a":1}' }).parserError, "JSON ohne bekanntes schemaVersion");

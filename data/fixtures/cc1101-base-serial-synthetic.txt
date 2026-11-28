@@ -1,0 +1,4 @@
+Base station ready. Listening for requests...
+REQUEST from node 2  sound #50  value=125  RSSI=-24.75 dBm  LQI=14   total=14
+Repeat of #50 - ACK again, not counted again
+Packet damaged (CRC error), no ACK sent

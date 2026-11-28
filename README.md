@@ -8,7 +8,7 @@
 
 Ziel ist ein großes, günstiges lokales Mesh, das innerhalb eines Tages bereitgestellt werden kann. Einfache Kommunikations-, Relay- und Sensorstationen, der vorgeschlagene Ausbringungsmechanismus und eine gemeinsame Plattform bilden das Konzept. Zielgröße, Kosten und Nutzen werden mit Mentoren konkretisiert.
 
-Laut Team läuft die CC1101-Verbindung bereits. Der Hardwarebranch `hardware/cc1101-433mhz` bei `c8d4a03` enthält Sender, Empfänger und serielle Beispielausgabe. Der Nutzer bestätigt diesen Stand als laufend. Claude kann die dokumentierte USB-Ausgabe jetzt anbinden und beim Anschluss echte Zeilen aufzeichnen. `main` bei `682333d` ist der alte Gerüststand.
+Es gibt zwei dokumentierte Prüfstandsaufbauten: den direkten Link aus `hardware/cc1101-433mhz` (`c8d4a03`) und die feste Drei-Geräte-Kette aus [PR #5](https://github.com/janburhoffAI/edth-hackathon-berlin/pull/5) auf `main`. `fusion-all` erfasst die USB-Ausgabe beider Formate. [Basisstation, Live-Prüfung und Energieoptionen](docs/basisstation-fusion.md) erklärt den Unterschied. Ein Empfang im Dashboard ist kein Nachweis für Reichweite oder allgemeines Mesh-Routing.
 
 - [Produktidee, offene Anforderungen und Mentorenfragen](docs/product-direction.md)
 - [Auftrag an Hardware/Firmware und gemeinsame Schnittstelle](docs/hardware-software-handoff.md)

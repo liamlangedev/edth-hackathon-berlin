@@ -1,6 +1,8 @@
 # Docs
 
-- [Hardware and embedded developer — English README](hardware-embedded-README.md) — current baseline, new modular-sensor requirements, tasks and handover.
+- [Hardware and embedded developer — English README](hardware-embedded-README.md) — bench baseline, modular-sensor requirements, tasks and handover.
+- [Hardware-Basis: Recherche zum vorhandenen Kit](hardware-basis-recherche.md) — älterer Prüfstand `c8d4a03`, Mehrsender-Zählerfehler und Sensoroptionen.
+- [Basisstation und Energieoptionen](basisstation-fusion.md) — neuer Hardware-Stand aus PR #5, USB-Erfassung und Sleep-Entscheidung für den Prüfstand.
 
 - [Implementierungsauftrag für den nächsten Claude](claude-implementation-handoff.md) — acht Phasen mit Datenvertrag, Migration, geografischer Ansicht, Erfolgsprüfung und Übergabe.
 - [Nachweisstand der Umsetzung](nachweisstand.md) — was je Phase funktioniert, womit geprüft, was offen ist.

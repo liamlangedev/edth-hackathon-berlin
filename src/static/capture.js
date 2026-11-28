@@ -12,6 +12,7 @@
   const MAX_LINE = 32768;
   const PREFIX = 200;
   const CC1101_FORMAT = "cc1101-receiver-text@c8d4a03";
+  const SOUND_ACK_BASE_FORMAT = "cc1101-base-serial@9b9979b";
 
   /** Split a byte stream at newlines first; length limits apply per line. */
   class LineSplitter {
@@ -107,6 +108,42 @@
     return null;
   }
 
+  const SOUND_ACK_REQUEST =
+    /^REQUEST from node (\d{1,3})\s+sound #(\d{1,5})\s+value=(\d{1,5})\s+RSSI=(-?\d{1,3}(?:\.\d{1,2})?) dBm\s+LQI=(\d{1,3})\s+total=(\d{1,5})$/;
+
+  /** PR #5's two base sketches share this output; this adapter only reads local USB logs. */
+  function parseSoundAckBase(line) {
+    const match = SOUND_ACK_REQUEST.exec(line);
+    if (match) {
+      const [from, counter, value, rssi, lqi, total] = match.slice(1).map(Number);
+      if (from > 255 || lqi > 255 || [counter, value, total].some((number) => number > 65535))
+        return raw(line, "Zähler oder Kennung außerhalb des Basis-Ausgabeformats", SOUND_ACK_BASE_FORMAT);
+      return {
+        schemaVersion: 2,
+        kind: "telemetry",
+        format: SOUND_ACK_BASE_FORMAT,
+        nodeId: `cc1101-base-input:${from}`,
+        messageId: match[2],
+        generatedAt: null,
+        readings: [
+          { module: "forwarded", channel: "source-uptime", valueType: "numeric", value, unit: "s" },
+          { module: "rx-link", channel: "rssi", valueType: "numeric", value: rssi, unit: "dBm" },
+          { module: "rx-link", channel: "lqi", valueType: "raw", value: lqi },
+        ],
+        receiverStats: { requests: total },
+        reportedPath: [],
+        raw: line,
+      };
+    }
+    if (line === "Base station ready. Listening for requests...")
+      return Object.assign(raw(line, null, SOUND_ACK_BASE_FORMAT), { note: "Statusmeldung der Basis" });
+    if (line === "Packet damaged (CRC error), no ACK sent")
+      return raw(line, "Funkpaket beschädigt (CRC-Fehler an der Basis)", SOUND_ACK_BASE_FORMAT);
+    if (/^Repeat of #\d{1,5} - ACK again, not counted again$/.test(line))
+      return Object.assign(raw(line, null, SOUND_ACK_BASE_FORMAT), { note: "Von der Basis als Wiederholung gemeldet" });
+    return null;
+  }
+
   function raw(line, parserError, format) {
     const event = { schemaVersion: 1, kind: "raw", raw: line };
     if (parserError) event.parserError = parserError;
@@ -138,7 +175,7 @@
       }
       return raw(line, "JSON ohne bekanntes schemaVersion");
     }
-    return parseCc1101(line) || raw(line, "Format noch nicht zugeordnet");
+    return parseSoundAckBase(line) || parseCc1101(line) || raw(line, "Format noch nicht zugeordnet");
   }
 
   /**

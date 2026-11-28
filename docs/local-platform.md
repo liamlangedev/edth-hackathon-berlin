@@ -87,6 +87,10 @@ Got from node 1  #64  value=67  RSSI=-67.50 dBm  LQI=14   received=50 lost=0 crc
 | Zeit | `generatedAt: null`. Uptime ist keine UTC-Zeit, das Datenalter bleibt unbekannt |
 | `Packet damaged (CRC error)`, `… failed, code N` | Rohzeile mit erklärendem Parserhinweis |
 
+### Basisstation aus PR #5 (`9b9979b`)
+
+Auch `REQUEST from node 2  sound #… value=… RSSI=… dBm LQI=… total=…` wird über USB erfasst. Die Zeile beschreibt den Eingang an der Basis, nicht die Identität der ursprünglichen Messquelle. `value` ist weitergereichte Uptime, kein Schallpegel. Quellzeit und vollständiger Pfad bleiben unbekannt. [Basisstation und Mitschnitt](basisstation-fusion.md).
+
 Jede USB-Zeile wird zuerst an Zeilengrenzen geteilt. Die Längengrenze (32.768 Zeichen) gilt pro Zeile. Eine zu lange Zeile wird mit Anfang und Länge als Rohzeile gespeichert, ein am Ende abgebrochener Datensatz als „unvollständig“. Speicherfehler (HTTP 5xx, Zeitüberschreitung) werden mit derselben `captureId` wiederholt. Nur eine inhaltlich abgelehnte Struktur (HTTP 400) wird zusätzlich als Rohzeile `<captureId>:raw` gesichert. Nicht speicherbare Ereignisse bleiben mit Identität in der Oberfläche und lassen sich erneut senden.
 
 ## Datenfluss
