@@ -6,7 +6,7 @@
 
 Ziel ist ein großes, günstiges lokales Mesh, das innerhalb eines Tages bereitgestellt werden kann. Einfache Kommunikations-, Relay- und Sensorstationen, der vorgeschlagene Ausbringungsmechanismus und eine gemeinsame Plattform bilden das Konzept. Zielgröße, Kosten und Nutzen werden mit Mentoren konkretisiert.
 
-Laut Team läuft die CC1101-Verbindung bereits. Die konkrete Firmware und ihre Ausgabe müssen noch in den gemeinsamen Softwarestand übergeben werden. `main` bei `682333d` ist der alte Gerüststand.
+Laut Team läuft die CC1101-Verbindung bereits. Der Hardwarebranch `hardware/cc1101-433mhz` bei `c8d4a03` enthält Sender, Empfänger und serielle Beispielausgabe. Für den gemeinsamen Anschluss fehlen die Bestätigung des laufenden Commits und ein echter Mitschnitt. `main` bei `682333d` ist der alte Gerüststand.
 
 - [Produktidee, offene Anforderungen und Mentorenfragen](docs/product-direction.md)
 - [Auftrag an Hardware/Firmware und gemeinsame Schnittstelle](docs/hardware-software-handoff.md)

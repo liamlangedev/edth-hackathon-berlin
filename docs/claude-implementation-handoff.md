@@ -27,7 +27,7 @@ Dokumentationsstand vor diesem Auftrag ist `25322da`. Die Anwendung stammt aus `
 | [Hardware-Übergabe](hardware-software-handoff.md) | Benötigte Firmwareinformationen und vorgeschlagenes JSON-Ausgabeformat |
 | [Lokaler Start](local-platform.md) | Bisheriger Einstieg und API |
 
-Laut Team funktioniert die CC1101-Verbindung. Ein tatsächlicher Firmware-Commit, Baudrate und Mitschnitt fehlen im geprüften Softwarestand. Dokumentiere die jeweilige Herkunft dieser Angaben. Ein Softwarefixture erhält eine eigene Kennzeichnung und einen eigenen Testlauf.
+Beim erneuten Bestandsabgleich wurde [hardware/cc1101-433mhz bei c8d4a03](https://github.com/janburhoffAI/edth-hackathon-berlin/tree/c8d4a03418dca89f3bf3198c96e48a28a0bf0940/hardware/cc1101_433mhz) gefunden. Dort sind die direkte Sender-/Empfängerverbindung, USB-Ausgabe bei 115200 Baud und eine Beispielzeile dokumentiert. Der Sender verwendet `value` für seine auf 16 Bit begrenzte Laufzeit in Sekunden. Ein echter Rohmitschnitt, die Bestätigung des tatsächlich laufenden Commits und ein Sensorbeleg stehen noch aus. Der aktualisierte Hardware-Übergabeauftrag benennt die fehlenden Angaben. Ein Softwarefixture erhält eine eigene Kennzeichnung und einen eigenen Testlauf.
 
 ## Architekturentscheidungen für diesen Auftrag
 

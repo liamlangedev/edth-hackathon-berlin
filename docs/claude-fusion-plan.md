@@ -2,7 +2,7 @@
 
 **Direkter Implementierungsauftrag für den nächsten Claude:** [claude-implementation-handoff.md](claude-implementation-handoff.md). Er führt den aktiven TODO in acht aufeinander aufbauende Softwarephasen mit Datenverträgen, betroffenen Dateien, Migration und Abnahmefällen über. Der Einstieg im Repository ist [CLAUDE.md](../CLAUDE.md).
 
-**Aktualisierung vom 28. November 2026.** Die [aktuelle Produktidee](product-direction.md) umfasst das große, kostengünstige Mesh, den vorgeschlagenen Mechanismus und die gemeinsame Plattform. Dieser Plan beschreibt die erste Software-Etappe für Datenannahme und Beobachtbarkeit. Die [Hardware-/Software-Übergabe](hardware-software-handoff.md) definiert den nächsten gemeinsamen Anschluss. Laut Team läuft CC1101 bereits, Firmware und Ausgabeformat müssen dem Softwareteil noch vorliegen.
+**Aktualisierung vom 28. November 2026.** Die [aktuelle Produktidee](product-direction.md) umfasst das große, kostengünstige Mesh, den vorgeschlagenen Mechanismus und die gemeinsame Plattform. Dieser Plan beschreibt die erste Software-Etappe für Datenannahme und Beobachtbarkeit. Die [Hardware-/Software-Übergabe](hardware-software-handoff.md) definiert den nächsten gemeinsamen Anschluss. Sender-/Empfängerfirmware und ein serielles Ausgabebeispiel sind inzwischen auf `hardware/cc1101-433mhz` bei `c8d4a03` gefunden. Die Bestätigung des laufenden Commits und ein echter Mitschnitt für den Laptopanschluss stehen aus.
 
 **Purpose:** Build one offline platform that combines real ESP32/CC1101 tabletop nodes, a geographic station view, a packet-observability dashboard, actual sensor modules, recorded bench runs, and evidence-backed diagnostic suggestions. These are implementation goals with an explicit verification status for each feature.
 
