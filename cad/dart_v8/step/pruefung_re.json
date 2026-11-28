@@ -1,0 +1,82 @@
+{
+ "ref_servo_R": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 7096.7,
+  "vol_step": 7096.7,
+  "abw_pct": -0.0,
+  "flaechen": 272
+ },
+ "ref_esp32": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 6262.0,
+  "vol_step": 6262.0,
+  "abw_pct": 0.0,
+  "flaechen": 26
+ },
+ "ref_cc1101_433mhz": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 1561.8,
+  "vol_step": 1561.8,
+  "abw_pct": 0.0,
+  "flaechen": 119
+ },
+ "ref_elko_4700uF": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 6429.4,
+  "vol_step": 6429.4,
+  "abw_pct": -0.0,
+  "flaechen": 98
+ },
+ "ref_ky038_big_sound": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 2665.6,
+  "vol_step": 2665.6,
+  "abw_pct": 0.0,
+  "flaechen": 71
+ },
+ "ref_ky009_rgb_led": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 1262.4,
+  "vol_step": 1262.4,
+  "abw_pct": -0.0,
+  "flaechen": 24
+ },
+ "ref_fallschirm_paket": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 38566.9,
+  "vol_step": 38566.9,
+  "abw_pct": -0.0,
+  "flaechen": 194
+ },
+ "ref_auswurffeder": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 3196.5,
+  "vol_step": 3196.5,
+  "abw_pct": -0.0,
+  "flaechen": 322
+ },
+ "ref_antenne_17cm": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 355.3,
+  "vol_step": 355.3,
+  "abw_pct": 0.0,
+  "flaechen": 98
+ },
+ "ref_ballast": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 34077.0,
+  "vol_step": 34077.0,
+  "abw_pct": -0.0,
+  "flaechen": 1058
+ }
+}

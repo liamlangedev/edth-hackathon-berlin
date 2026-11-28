@@ -1,0 +1,8 @@
+{
+    "autodeskProduct": "Fusion360",
+    "type": "script",
+    "author": "EDTH Team",
+    "description": {"": "DART v8: importiert alle STEP-Teile als Komponenten in Einbaulage"},
+    "supportedOS": "windows|mac",
+    "editEnabled": true
+}

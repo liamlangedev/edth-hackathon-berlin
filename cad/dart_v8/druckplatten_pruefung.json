@@ -1,0 +1,31 @@
+{
+ "1": {
+  "ok": true,
+  "teile": [
+   "04",
+   "08",
+   "05",
+   "06",
+   "09"
+  ],
+  "min_abstand_mm": 14.0,
+  "max_hoehe_mm": 126.0,
+  "belegt_x": 244.8,
+  "belegt_y": 192.5,
+  "fehler": []
+ },
+ "2": {
+  "ok": true,
+  "teile": [
+   "01",
+   "02",
+   "07",
+   "03"
+  ],
+  "min_abstand_mm": 10.0,
+  "max_hoehe_mm": 170.0,
+  "belegt_x": 231.4,
+  "belegt_y": 65.1,
+  "fehler": []
+ }
+}

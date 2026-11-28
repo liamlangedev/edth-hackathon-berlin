@@ -1,0 +1,74 @@
+{
+ "01_nase_mit_stange": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 34890.0,
+  "vol_step": 34890.0,
+  "abw_pct": -0.0,
+  "flaechen": 10732
+ },
+ "02_elektronik_bucht": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 49128.7,
+  "vol_step": 49128.7,
+  "abw_pct": -0.0,
+  "flaechen": 3906
+ },
+ "03_elektronik_schlitten": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 13532.4,
+  "vol_step": 13532.4,
+  "abw_pct": -0.0,
+  "flaechen": 744
+ },
+ "04_heck_finnen_kern": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 78937.0,
+  "vol_step": 78937.0,
+  "abw_pct": -0.0,
+  "flaechen": 2347
+ },
+ "05_sicherungskeil_ausloeseservo": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 1478.4,
+  "vol_step": 1478.4,
+  "abw_pct": 0.0,
+  "flaechen": 14
+ },
+ "06_ausloese_scheibe": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 1322.3,
+  "vol_step": 1322.3,
+  "abw_pct": 0.0,
+  "flaechen": 615
+ },
+ "07_schirmhaube": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 20783.8,
+  "vol_step": 20783.8,
+  "abw_pct": -0.0,
+  "flaechen": 1553
+ },
+ "08_ballon_kupplung": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 2378.9,
+  "vol_step": 2378.9,
+  "abw_pct": -0.0,
+  "flaechen": 855
+ },
+ "09_passungstest_verzahnung": {
+  "gelesen": true,
+  "gueltig": true,
+  "vol_stl": 785.5,
+  "vol_step": 785.5,
+  "abw_pct": -0.0,
+  "flaechen": 504
+ }
+}
