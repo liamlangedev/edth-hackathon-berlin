@@ -2,7 +2,9 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
-<!-- One sentence on what we build goes here once the challenge is clear. -->
+## CAD handoff — `jan-mechanics`
+
+Build a two-piece **tabletop enclosure for one ESP32 + CC1101 node**. Measure the actual boards, plugs and USB power bank first; block out the tray, removable power bay and cable exits before styling the cover. Use rubber feet for the desk. The parachute and valve are visual props only. See the [dimensioned CAD brief and fit checks](docs/mechanics-plan.md).
 
 ## 🎯 Challenge
 
