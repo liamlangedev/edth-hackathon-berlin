@@ -37,7 +37,21 @@ UNDERSIDE     flat base with four rubber feet
 
 **Visual features:** Give the cover a blunt taper with rounded edges. Reserve a flat **40 × 30 mm** exterior display patch for a fabric swatch labeled **PARACHUTE — MOCK** and a separate embossed **VALVE — MOCK** detail on the cover. The patch is display space, not a packed-parachute volume. Neither should be a functional compartment or have a release, servo linkage, or gas connection. If a button is installed, it is an electrical demo input only (changes the dashboard state). Display the party balloons on a separate stand next to the case; the balloons do not support the powered enclosure.
 
-## 3. Calculations and desktop simulation
+## 3. Mass and PLA print budget
+
+Use the **same nominal space budget as above**; do not shrink the case before measuring the real boards, plugs, cable bend space and power bank. Jan prints in **PLA**. Use the slicer estimate for the actual hollow base, lid, tray and retainers, then weigh the finished parts on a scale.
+
+| Mass item | Current budget / status |
+|---|---|
+| PLA base, cover, tray and retainers | Use the slicer estimate. The script's nominal shell/tray bounding estimate is only a starting check, not a finished-part mass. |
+| ESP32, CC1101, antenna and wiring | **Measure and record individually.** No verified mass is available yet. |
+| USB power bank | **Weigh the actual bank**, including its cable and retention strap. |
+| Design reserve | Keep **20% reserve** on the printed enclosure mass until the first fit print; don't use that reserve to justify a different enclosure size. |
+| Assembled node | Report measured total mass in grams and compare it with the desk-slide check. |
+
+The mass budget is for **fit, print material and tabletop handling only**. It is not a payload, flight, parachute or landing specification. If the assembled node is too heavy or slides during the button test, Jan should report the measured cause and propose a larger base, different feet, or an external power bank rather than silently changing the electronics layout.
+
+## 4. Calculations and desktop simulation
 
 Run `python3 docs/mechanics-layout-check.py` from the repository root. It is a **nominal desktop layout calculator**, not a flight model. It checks whether the starting power-bank block, plug corridor, tray, boards and USB keep-out fit together. With the current starting values, the bank plus plug corridor needs **120 × 56 mm** in plan and **29 mm** in height including the strap allowance. The deck needs **130 mm** of width including a 20 mm USB-plug corridor, leaving only **1.5 mm** below the 22 mm board keep-out after tray and strap allowance. Treat these as warnings to check in CAD, not as a guaranteed fit.
 
@@ -47,7 +61,7 @@ Jan should iterate the CAD until the measured blocks and plug corridors have cle
 
 The electronics team should compare the same short bench packet test with the enclosure open and closed. Report pass/fail and the test setup; this is not a range, ruggedness, jamming, or flight qualification. No 30 km drop dispersion, parachute landing, placement, or front-line mesh calculations are part of this branch.
 
-## 4. CAD handoff and fit check
+## 5. CAD handoff and fit check
 
 1. **Block out:** Put the measured hardware and fully inserted plugs into the CAD assembly. Share one top view and one cutaway in mm for an electronics-team fit review.
 2. **Print for fit:** Print the lip/port coupon, then the base and cover. Make sure the actual USB cable can be plugged and unplugged with the lid closed and the antenna lead isn't pinched. Confirm the bank can be removed without dismounting either board.

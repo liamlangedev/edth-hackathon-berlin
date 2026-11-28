@@ -75,9 +75,33 @@ def desk_slide_estimate():
     }
 
 
+def print_mass_estimate():
+    # Bounding-box estimate, before the actual hollow lid/tray are modeled.
+    # Jan must replace this with the slicer estimate and then a scale reading.
+    outer_x, outer_y, outer_z = OUTSIDE
+    inner_x, inner_y, inner_z = INSIDE
+    wall_volume_mm3 = (
+        outer_x * outer_y * FLOOR
+        + 2 * (outer_x + outer_y - 2 * WALL) * WALL * (outer_z - FLOOR)
+        + inner_x * inner_y * TRAY
+    )
+    pla_density_g_cm3 = 1.24
+    shell_mass_g = wall_volume_mm3 / 1000 * pla_density_g_cm3
+    # No measured electronics masses are available yet; these are placeholders
+    # for weighing, not product claims or a flight weight budget.
+    return {
+        "pla_density_assumption_g_cm3": pla_density_g_cm3,
+        "nominal_shell_tray_mass_estimate_g": round(shell_mass_g, 1),
+        "electronics_mass_status": "measure actual ESP32, CC1101, antenna, wiring and power bank",
+        "mass_feedback_rule": "replace estimates with slicer output and measured assembled mass; keep a 20 percent design reserve for fit changes",
+        "note": "This is a tabletop enclosure estimate, not a flight or drop-system mass budget.",
+    }
+
+
 def main():
     results = check_layout()
     results["desk_slide_estimate"] = desk_slide_estimate()
+    results["print_mass_estimate"] = print_mass_estimate()
     print(json.dumps(results, indent=2, ensure_ascii=True))
     failed = [name for name in ("power_bay_nominal_fit", "strap_plus_tray_height_ok",
                                 "bank_and_plug_nominal_fit", "deck_fit") if not results[name]]
