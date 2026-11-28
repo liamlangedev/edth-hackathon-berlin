@@ -2,6 +2,8 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
+**Hardware / embedded developer:** Start with the [English task README](docs/hardware-embedded-README.md) for the confirmed firmware baseline, modular sensors, battery-powered prototypes and the software handover.
+
 ## Aktuelle Richtung
 
 Ziel ist ein großes, günstiges lokales Mesh, das innerhalb eines Tages bereitgestellt werden kann. Einfache Kommunikations-, Relay- und Sensorstationen, der vorgeschlagene Ausbringungsmechanismus und eine gemeinsame Plattform bilden das Konzept. Zielgröße, Kosten und Nutzen werden mit Mentoren konkretisiert.

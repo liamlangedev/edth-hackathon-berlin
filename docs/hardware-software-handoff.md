@@ -1,5 +1,7 @@
 # Übergabe zwischen Hardware/Firmware und Plattform
 
+**English starting point:** [Hardware and embedded developer — README](hardware-embedded-README.md).
+
 Stand 28. November 2026, nach erneuter Prüfung des GitHub-Bestands. Der Branch [hardware/cc1101-433mhz bei c8d4a03](https://github.com/janburhoffAI/edth-hackathon-berlin/tree/c8d4a03418dca89f3bf3198c96e48a28a0bf0940/hardware/cc1101_433mhz) enthält Sender, Empfänger, Aufbauanleitung und eine Beispielausgabe. Laut README wurden auf dem Tisch 50 von 50 Nachrichten empfangen. Ein Rohmitschnitt für diese Angabe liegt in dem geprüften Dateibestand noch nicht vor. Die Hardware wurde in dieser Review-Sitzung nicht angeschlossen.
 
 ## Bestätigter Stand und nächster Schritt
