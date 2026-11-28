@@ -2,7 +2,11 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
-<!-- One sentence on what we build goes here once the challenge is clear. -->
+## Project plans
+
+- [`docs/claude-fusion-plan.md`](docs/claude-fusion-plan.md) — proposed roadmap for the real ESP32/CC1101 tabletop platform, dashboard, sensors and verified logs.
+- [`docs/branch-map.md`](docs/branch-map.md) — branch/PR inventory, ownership and suggested cleanup sequence. No branches were deleted or merged by this change.
+- [`docs/2025-11-28-offline-lab-testbed-design.md`](docs/2025-11-28-offline-lab-testbed-design.md) — system boundaries and approved demo direction.
 
 ## Software + CAD review
 
