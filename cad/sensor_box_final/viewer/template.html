@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sensor-Drop 3D-Modell</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: field manual, sachlich, technisch
+   IDEA: stencilled ammo crate on a workbench, inspected from all sides
+   PICTURE: the live 3D model, large, orbitable, with drop animation
+   COLOUR and TYPE: olive drab + sand + signal orange; Barlow Condensed stencil-like titles, Barlow body
+   LAYOUT: viewport left (fills), control rail right; stacks below 760px */
+:root{color-scheme:light dark;--bg:light-dark(#ece8dc,#14160f);--panel:light-dark(#f7f4ea,#1d2016);--ink:light-dark(#1d2014,#e9e6d6);--mute:light-dark(#5d604c,#a6a68e);--line:light-dark(#d3cdb9,#33372a);--olive:#4f5a2c;--acc:#e8742a;--stage:light-dark(#dcd6c4,#0d0f0a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:flex-end;justify-content:space-between;padding:20px max(3vw,16px) 14px;background:var(--olive);color:#efeadb}
+h1{font:700 clamp(28px,4vw,44px)/1.05 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em;text-wrap:balance}
+header p{margin:4px 0 0;color:#cfc9b2;font-size:15px}
+.kpi{display:flex;flex-wrap:wrap;gap:6px 26px}
+.kpi div{font-size:13px;color:#cfc9b2}.kpi b{display:block;font:700 24px/1.1 "Barlow Condensed",sans-serif;color:#fff;white-space:nowrap}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;min-height:calc(100vh - 110px)}
+.stage{position:relative;background:var(--stage);min-height:460px}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hint{position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--mute);background:color-mix(in srgb,var(--stage) 80%,transparent);padding:4px 8px;border-radius:6px}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:18px 18px 28px;display:flex;flex-direction:column;gap:18px}
+h2{font:700 20px/1.1 "Barlow Condensed",sans-serif;margin:0 0 8px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+button{font:600 15px Barlow,sans-serif;min-height:44px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;padding:6px 10px}
+button:hover{border-color:var(--olive)}button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true]{background:var(--olive);border-color:var(--olive);color:#fff}
+button.go{background:var(--acc);border-color:var(--acc);color:#1b1206}
+.tabs button:last-child:nth-child(odd){grid-column:span 2}
+label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.row{display:flex;align-items:center;gap:10px}.row output{font:600 15px Barlow;width:54px;text-align:right;white-space:nowrap}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
+.chk{display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px;color:var(--ink)}.chk input{width:20px;height:20px;accent-color:var(--olive)}
+.drops{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.note{font-size:14px;color:var(--mute);margin:0}
+ul.leg{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:14px}
+ul.leg li{display:flex;align-items:center;gap:8px}ul.leg i{width:14px;height:14px;border-radius:3px;flex:none}
+.hide{display:none!important}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}.stage{min-height:58vh}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Sensor-Drop: Box im Crate-Stil und Abwurf-Rig</h1><p>Drehen, zoomen, öffnen und abwerfen. Das Modell ist das finale Druckmodell.</p></div>
+  <div class="kpi"><div><b>107 × 71 × 34 mm</b>Box außen</div><div><b>ca. 105 g</b>pro Box</div><div><b>1 h 42 min</b>Druck pro Box</div><div><b>250 / 510 g</b>2 bzw. 4 Boxen</div></div>
+</header>
+<main>
+  <div class="stage" id="stage"><div class="load" id="load">Modell wird geladen …</div><div class="hint">Ziehen = drehen · Scrollen/Pinch = zoomen · Rechts ziehen = verschieben</div></div>
+  <aside>
+    <section><h2>Ansicht</h2>
+      <div class="tabs" id="tabs">
+        <button data-m="box" aria-pressed="true">Box</button>
+        <button data-m="innen" aria-pressed="false">Innenleben</button>
+        <button data-m="ausl" aria-pressed="false">Auslöser</button>
+        <button data-m="rig2" aria-pressed="false">2 Boxen</button>
+        <button data-m="rig4" aria-pressed="false">4 Boxen</button>
+      </div>
+    </section>
+    <section id="sLid"><label for="lid">Deckel öffnen</label><div class="row"><input type="range" id="lid" min="0" max="60" value="0"><output id="lidO">zu</output></div></section>
+    <section id="sArm"><label for="arm">Servo-Winkel (0° hält, 60° löst)</label><div class="row"><input type="range" id="arm" min="0" max="60" value="0"><output id="armO">0°</output></div></section>
+    <section id="sDrop"><h2>Abwerfen</h2><div class="drops" id="drops"></div><p class="note" style="margin-top:8px">Jede Box dreht ihren eigenen Servo um 60°, der Splint gleitet aus der Lasche des Rigs, die Box fällt.</p></section>
+    <section><h2>Darstellung</h2>
+      <label class="chk"><input type="checkbox" id="xray"> Gehäuse durchsichtig</label>
+      <label class="chk"><input type="checkbox" id="rot"> Automatisch drehen</label>
+    </section>
+    <section><h2>Teile</h2><ul class="leg" id="leg"></ul></section>
+  </aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script id="glb" type="application/octet-stream">__GLB__</script>
+<script>
+{
+const G = __GEO__;
+const COL = {box_01_unterteil:'#5b6638',box_02_deckel:'#66713f',box_04_schirmbecher:'#66713f',box_05_becher_klappe:'#e8742a',box_03_ausloese_arm:'#e8742a',
+  ref_esp32:'#3c3489',ref_dupont_esp32:'#2a2a2a',ref_cc1101_e07:'#185fa5',ref_ky038_big_sound:'#0f6e56',ref_ky009_led:'#d4537e',ref_lipo_500mAh:'#ba7517',
+  ref_servo_sg90:'#2e6fb7',ref_antenne_draht:'#c27c3a',rig_01_modul_2er:'#2c3036',rig_02_bruecke_4er:'#8a5a2b'};
+const LEG = [['Gehäuse (Crate)','#5b6638'],['Klappe Schirmbecher / Auslöse-Arm','#e8742a'],['ESP32','#3c3489'],['CC1101 Funk','#185fa5'],['Antennendraht 17 cm','#c27c3a'],
+  ['KY-038 Mikrofon','#0f6e56'],['KY-009 Kontroll-LED','#d4537e'],['LiPo','#ba7517'],['SG90 Servo','#2e6fb7'],['Rig-Modul','#2c3036'],['Brücke (4er)','#8a5a2b']];
+document.getElementById('leg').innerHTML = LEG.map(([t,c])=>`<li><i style="background:${c}"></i>${t}</li>`).join('');
+const stage = document.getElementById('stage'), load = document.getElementById('load');
+const R = new THREE.WebGLRenderer({antialias:true,alpha:true}); R.setPixelRatio(Math.min(devicePixelRatio,2)); stage.prepend(R.domElement);
+const S = new THREE.Scene(); const cam = new THREE.PerspectiveCamera(35,1,1,5000);
+const ctl = new THREE.OrbitControls(cam, R.domElement); ctl.enableDamping = true;
+S.add(new THREE.HemisphereLight(0xfff8e8,0x3a3d2c,0.85)); const sun = new THREE.DirectionalLight(0xffffff,0.75); sun.position.set(-200,400,300); S.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff,0.3); fill.position.set(300,150,-200); S.add(fill);
+const world = new THREE.Group(); world.rotation.x = -Math.PI/2; S.add(world);       // Modell ist z-oben
+const grid = new THREE.GridHelper(1200,60,0x8b8a74,0x8b8a74); grid.material.opacity=.25; grid.material.transparent=true; S.add(grid);
+const T = {}; let mode = 'box', xray = false;
+const mat = (n)=>new THREE.MeshStandardMaterial({color:COL[n]||'#999',roughness:.72,metalness:.05,flatShading:true,transparent:true,opacity:1});
+function inst(n){ const m = new THREE.Mesh(T[n], mat(n)); m.userData.n = n; return m; }
+const SH = G.SHAFT;
+function makeBox(){
+  const b = new THREE.Group(), lidG = new THREE.Group(), pivot = new THREE.Group();
+  ['box_01_unterteil','ref_esp32','ref_cc1101_e07','ref_ky038_big_sound','ref_ky009_led','ref_lipo_500mAh','ref_servo_sg90'].forEach(n=>b.add(inst(n)));
+  const ant = inst('ref_antenne_draht'); b.add(ant);
+  ['box_02_deckel','box_04_schirmbecher','box_05_becher_klappe'].forEach(n=>lidG.add(inst(n))); b.add(lidG);
+  const arm = inst('box_03_ausloese_arm'); arm.position.set(-SH[0],-SH[1],0); pivot.add(arm); pivot.position.set(SH[0],SH[1],0); b.add(pivot);
+  b.userData = {lid:lidG, pivot, ang:0, z:0, vz:0, phase:'idle'}; return b;
+}
+let boxes = [], rigParts = [];
+function clear(){ boxes.concat(rigParts).forEach(o=>world.remove(o)); boxes=[]; rigParts=[]; }
+function setX(){ boxes.concat(rigParts).forEach(g=>g.traverse(o=>{ if(!o.isMesh) return; const n=o.userData.n; const shell=/^box_0[1245]|^rig/.test(n);
+  o.material.opacity = (xray && shell) ? (n.startsWith('rig')?.35:.22) : 1; o.material.depthWrite = !(xray && shell); })); }
+function build(){
+  clear();
+  if (mode==='box'||mode==='innen'||mode==='ausl'){ const b = makeBox(); world.add(b); boxes.push(b);
+    if (mode==='ausl'){ const r = inst('rig_01_modul_2er'); world.add(r); rigParts.push(r); } }
+  if (mode==='rig2'||mode==='rig4'){
+    const mods = [new THREE.Group()]; if (mode==='rig4') mods.push(new THREE.Group());
+    mods.forEach((M,i)=>{ M.add(inst('rig_01_modul_2er')); G.BAYS.forEach(p=>{ const b=makeBox(); b.position.set(p[0],p[1],0); M.add(b); boxes.push(b); });
+      if (i===1){ M.rotation.z = Math.PI; M.position.set(G.XB,G.YM,0); } world.add(M); rigParts.push(M); });
+    if (mode==='rig4'){ const br = inst('rig_02_bruecke_4er'); world.add(br); rigParts.push(br); }
+  }
+  boxes.forEach(b=>{ const innen = mode!=='box'; b.traverse(o=>{ if(o.isMesh && o.userData.n.startsWith('ref_')) o.visible = innen || +lidS.value>0; }); });
+  if (mode==='innen') lidS.value = 45; else if (mode!=='box') lidS.value = 0;
+  xray = mode==='ausl'; document.getElementById('xray').checked = xray;
+  ui(); applySliders(); setX(); fit(); drops();
+}
+const lidS = document.getElementById('lid'), armS = document.getElementById('arm');
+function applySliders(){
+  const v = +lidS.value; document.getElementById('lidO').textContent = v ? v+' mm' : 'zu';
+  boxes.forEach(b=>{ b.userData.lid.position.z = v; b.traverse(o=>{ if(o.isMesh && o.userData.n.startsWith('ref_')) o.visible = mode!=='box' || v>0; }); });
+  if (mode==='ausl'){ const a = +armS.value; boxes[0].userData.ang = a; document.getElementById('armO').textContent = a+'°'; }
+}
+function ui(){
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.m===mode));
+  document.getElementById('sLid').classList.toggle('hide', !(mode==='box'||mode==='innen'));
+  document.getElementById('sArm').classList.toggle('hide', mode!=='ausl');
+  document.getElementById('sDrop').classList.toggle('hide', !(mode==='rig2'||mode==='rig4'||mode==='ausl'));
+  armS.value = 0;
+}
+function drops(){
+  const d = document.getElementById('drops');
+  const n = mode==='ausl' ? 1 : boxes.length;
+  d.innerHTML = Array.from({length:n},(_,i)=>`<button class="go" data-i="${i}">Box ${i+1} abwerfen</button>`).join('') + `<button data-i="r">Zurücksetzen</button>`;
+  d.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{ if(btn.dataset.i==='r'){ build(); return; } const b=boxes[+btn.dataset.i]; if(b && b.userData.phase==='idle') b.userData.phase='arm'; });
+}
+function fit(){
+  const box = new THREE.Box3(); rigParts.concat(boxes).forEach(o=>box.expandByObject(o));
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()).length();
+  const tgt = mode==='ausl' ? new THREE.Vector3(SH[0], G.H, -SH[1]) : c;
+  const d = mode==='ausl' ? 170 : s*1.75;
+  grid.position.y = mode.startsWith('rig') ? -320 : -0.5;
+  ctl.target.copy(tgt); cam.position.set(tgt.x - d*.75, tgt.y + d*.55, tgt.z + d*.8); cam.near = 1; cam.far = 6000; cam.updateProjectionMatrix(); ctl.update();
+}
+function size(){ const w = stage.clientWidth, h = stage.clientHeight; R.setSize(w,h,false); cam.aspect = w/h; cam.updateProjectionMatrix(); }
+const ro = new ResizeObserver(size); ro.observe(stage);
+let last = performance.now();
+function tick(now){
+  const dt = Math.min(.05,(now-last)/1000); last = now;
+  boxes.forEach(b=>{ const u=b.userData;
+    if (u.phase==='arm'){ u.ang = Math.min(60, u.ang + 90*dt); if(u.ang>=60) u.phase='fall'; }
+    if (u.phase==='fall'){ u.vz -= 9810*0.12*dt; u.z += u.vz*dt; if (u.z < -320){ u.z=-320; u.phase='done'; } }
+    u.pivot.rotation.z = THREE.MathUtils.degToRad(u.ang); b.position.z = u.z; });
+  ctl.autoRotate = document.getElementById('rot').checked; ctl.update(); R.render(S,cam); requestAnimationFrame(tick);
+}
+document.getElementById('tabs').onclick = e=>{ const m = e.target.closest('button')?.dataset.m; if(m){ mode=m; build(); } };
+lidS.oninput = applySliders; armS.oninput = applySliders;
+document.getElementById('xray').onchange = e=>{ xray = e.target.checked; setX(); };
+try {
+  const b64 = document.getElementById('glb').textContent.trim(); const bin = Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
+  new THREE.GLTFLoader().parse(bin.buffer, '', g=>{
+    g.scene.traverse(o=>{ if(o.isMesh){ const n = (o.name||o.parent?.name||'').replace(/_\d+$/,''); o.updateMatrixWorld(); const geo = o.geometry.clone().toNonIndexed(); geo.applyMatrix4(o.matrixWorld); geo.computeVertexNormals(); T[n] = geo; } });
+    load.remove(); size(); build(); requestAnimationFrame(tick);
+  }, err=>{ load.textContent = 'Modell konnte nicht geladen werden.'; });
+} catch(e){ load.textContent = 'Modell konnte nicht geladen werden.'; }
+}
+</script>
+</body>
+</html>
