@@ -2,15 +2,13 @@
 
 > Our team repository for the **European Defence Tech Hackathon (EDTH) in Berlin**.
 
-<!-- One sentence on what we build goes here once the challenge is clear. -->
-
 ## 🎯 Challenge
 
-_To be filled in at kickoff: which track / challenge, the problem statement, and what the judges look for._
+**Working hypothesis:** When a primary communications path fails, a test operator needs to know whether fresh data are still arriving. The minimum useful service and the affected users are not yet validated.
 
 ## 💡 Our Solution
 
-_What we build, for whom, and why it matters, in three sentences or fewer._
+**Planned bench demo:** Interrupt a test data path and show when the destination goes stale, when an alternate test path restores fresh data, and why hearing a relay heartbeat is not the same as receiving new source data. See the [progress note and demo checks](docs/hackathon-progress.md). No firmware or dashboard is available yet.
 
 ## 👥 Team
 
@@ -32,11 +30,7 @@ _What we build, for whom, and why it matters, in three sentences or fewer._
 
 ## 🚀 Getting Started
 
-```bash
-git clone https://github.com/janburhoffAI/edth-hackathon-berlin.git
-cd edth-hackathon-berlin
-# setup steps follow once the stack is chosen
-```
+Start with the [demo pass/fail sequence](docs/hackathon-progress.md#demo-passfail). There is no runnable setup on this branch yet.
 
 ## 🤝 How We Work
 

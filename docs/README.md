@@ -1,5 +1,3 @@
 # Docs
 
-- `pitch.md` – pitch storyline and key messages
-- `architecture.md` – system overview
-- `notes.md` – decisions and open questions
+- [Hackathon progress](hackathon-progress.md) — problem hypothesis, proposed bench demo, hardware limits, acceptance checks, and mentor questions.
