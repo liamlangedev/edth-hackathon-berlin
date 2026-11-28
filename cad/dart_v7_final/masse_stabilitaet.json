@@ -1,0 +1,16 @@
+{
+ "masse_ohne_ballast_g": 313.0,
+ "cg_ohne_ballast_mm": 206.6,
+ "cp_mm": 212.2,
+ "cn_finnen": 8.47,
+ "ballast_schwerpunkt_mm": 33.4,
+ "ballastkammer_cm3": 34.1,
+ "ballast_fuer_1.0_kaliber_g": 128.7,
+ "ballast_fuer_1.5_kaliber_g": 259.1,
+ "gesamtmasse_mit_ballast_g": 441.7,
+ "kammer_max_stahlkugeln_g": 161.0,
+ "kammer_max_bleischrot_g": 231.0,
+ "schirm_D_cm_fuer_5ms": 68.0,
+ "schirm_D_cm_fuer_4ms": 85.0,
+ "freifall_endgeschw_ms_Cd0.6": 69.9
+}
