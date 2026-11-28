@@ -4,7 +4,8 @@
 //   source.on(fn)              subscribe; fn(msg) is called for every inbound message
 //   source.start()             begin delivering messages
 //   source.send(msg)           outbound command: { typ:'WAYPOINT', dst, seq, lat, lon }  go to a position
-//                                                { typ:'ABORT', dst, seq }               drop the current order, hold / resume route
+//                                                { typ:'ABORT', dst, seq, ref }          drop the order sent as seq `ref` (and only
+//                                                                                        that one), then hold / resume route
 //   source.setCondition(k, v)  'starlinkOff' | 'gpsJam' | 'jammer' | 'stealth'  (boolean)
 //   source.sim                 true only for the simulator
 //
@@ -84,7 +85,8 @@ export class SimSource {
     }
     const rtt = this.rtt(rt.path.length - 1);
     setTimeout(() => {
-      u.target = msg.typ === 'ABORT' ? null : toLocal(msg.lat, msg.lon);
+      // An abort that arrives after a newer order must not cancel the newer one.
+      if (msg.typ === 'ABORT') { if (msg.ref == null || msg.ref === u.orderSeq) u.target = null; } else { u.target = toLocal(msg.lat, msg.lon); u.orderSeq = msg.seq; }
       this.emit({ typ: 'ACK', src: u.id, seq: msg.seq, rtt });
     }, 500 + rtt);
   }

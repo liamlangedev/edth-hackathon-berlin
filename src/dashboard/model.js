@@ -138,3 +138,17 @@ export function coverage(nodes, grid, env = NO_ENV) {
     pct: n ? Math.round(((count[1] + count[2]) / n) * 100) : 0,
   };
 }
+
+// Baseline for the AO: predicted coverage with every known unit up (at its last known position)
+// and no jamming. It does not depend on which units are currently lost, so a failure can never
+// lower it; it follows the laydown when units are redeployed.
+export function healthyCoverage(nodes, grid) {
+  return coverage(nodes.map((n) => ({ ...n, up: true })), grid);
+}
+// Number of cells that have a link in the baseline but none now. Cells without a link in the
+// baseline are gaps the operator already knows about and are not counted.
+export function lostCells(cov, baseCls) {
+  let n = 0;
+  for (let i = 0; i < cov.total; i++) if (cov.cls[i] === CLS.NONE && baseCls[i] !== CLS.NONE) n++;
+  return n;
+}

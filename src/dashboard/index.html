@@ -58,10 +58,13 @@
     <div id="covstat" class="ov">
       <span id="covText"></span>
       <span class="cells"><i>CELL</i><button type="button" data-cell="250">250 M</button><button type="button" data-cell="500">500 M</button><button type="button" data-cell="1000">1 KM</button></span>
-      <button type="button" id="covBase" hidden title="Accept the current predicted coverage as the new normal">SET BASELINE</button>
       <button type="button" id="covInfo" aria-expanded="false" title="How coverage is computed">i</button>
     </div>
-    <div id="covHelp" class="ov" hidden></div>
+    <div id="covHelp" class="ov" hidden>
+      <div id="covHelpText"></div>
+      <p id="covNow"></p>
+      <button type="button" id="covBase" disabled title="Accept the current predicted coverage as the new normal">SET BASELINE</button>
+    </div>
     <div id="staleBanner" hidden></div>
     <div id="simmark" class="ov">SIMULATED DATA</div>
     <div id="zoom" class="ov">

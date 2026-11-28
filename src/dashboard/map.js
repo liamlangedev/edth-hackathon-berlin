@@ -412,7 +412,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       const key = g.map((it) => it.u.id).sort().join(','), R = Math.max(40, g.length * 13);
       const near = sc.hover && Math.hypot(sc.hover.px - cx, sc.hover.py - cy) < (fanKey === key ? R + 44 : PICK);
       if (near) hovered = key;
-      if (!near && !g.some((it) => it.u.id === sc.selId)) { g[0].stack = g.length; continue; }
+      if (!near && !g.some((it) => it.u.id === sc.selId)) { for (const it of g) it.pile = g; continue; }
       g.sort((a, b) => a.u.id.localeCompare(b.u.id, 'en', { numeric: true }));
       g.forEach((it, n) => {
         const a = -Math.PI / 2 + (n * 2 * Math.PI) / g.length;
@@ -437,13 +437,27 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     for (const l of lines) { ctx.font = `${l.size}px ${FONT}`; l.w = ctx.measureText(l.t).width + (l.chip ? 8 : 0); w = Math.max(w, l.w); }
     return { lines, w: Math.ceil(w) + 6, h: lines.length * 16 + 2 };
   }
+  function pileBlock(pile) {
+    const worst = pile.reduce((a, it) => (SEVERITY[it.u.status] > SEVERITY[a.u.status] ? it : a)).u;
+    const n = pile.filter((it) => it.u.status === worst.status).length;
+    const lines = [{ t: `${pile.length} UNITS`, size: 13, col: C.text }];
+    if (worst.status === 'LOST' || worst.status === 'DEGRADED') {
+      lines.push({ t: `${n > 1 ? `${n} ` : ''}${worst.status === 'LOST' ? 'LOST' : worst.reason}`, size: 12, chip: worst.status === 'LOST' ? C.bad : C.warn, known: pile.every((it) => it.u.status === 'OK' || it.u.known) });
+    }
+    let w = 0;
+    for (const l of lines) { ctx.font = `${l.size}px ${FONT}`; l.w = ctx.measureText(l.t).width + (l.chip ? 8 : 0); w = Math.max(w, l.w); }
+    return { lines, w: Math.ceil(w) + 6, h: lines.length * 16 + 2 };
+  }
   const hits = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   function placeLabels(items) {
     const symbols = items.map((it) => [it.x - HW - 3, it.y - HH - 3, it.x + HW + 3, it.y + HH + 3]);
     const taken = [];
     // Highest priority first: selected, then worst status.
     for (const it of [...items].reverse()) {
-      const b = blockOf(it.u), own = items.indexOf(it), gap = 7;
+      // A collapsed pile gets one label ("3 UNITS" + its worst status); members are named when fanned out.
+      if (it.pile && it.pile.labelled) { it.label = null; continue; }
+      if (it.pile) it.pile.labelled = true;
+      const b = it.pile ? pileBlock(it.pile) : blockOf(it.u), own = items.indexOf(it), gap = 7;
       const cand = [];
       for (const far of [0, 26, 52]) {
         const dx = HW + gap + far, dy = HH + 5 + far;
@@ -455,7 +469,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       for (let c = 0; c < cand.length; c++) {
         const r = [cand[c][0], cand[c][1], cand[c][0] + b.w, cand[c][1] + b.h];
         if (r[0] < GUT.l + 2 || r[2] > W - 2 || r[1] < 2 || r[3] > H - GUT.b - 2) continue;
-        if (symbols.some((s, i) => i !== own && hits(r, s)) || taken.some((t) => hits(r, t))) continue;
+        if (symbols.some((s, i) => i !== own && !(it.pile && it.pile.includes(items[i])) && hits(r, s)) || taken.some((t) => hits(r, t))) continue;
         pick = cand[c]; n = c; break;
       }
       it.label = { x: pick[0], y: pick[1], b, leader: n >= (it.out ? 3 : 2) };
@@ -463,6 +477,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     }
   }
   function drawLabel(it) {
+    if (!it.label) return;
     const { x, y, b, leader } = it.label;
     if (leader) {   // label moved away from its symbol: tie them together
       const lx = Math.max(x, Math.min(x + b.w, it.x)), ly = Math.max(y, Math.min(y + b.h, it.y));
@@ -513,7 +528,6 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
         ctx.beginPath(); ctx.moveTo(px - HW + 3, py + HH - 3); ctx.lineTo(px + HW - 3, py - HH + 3); ctx.stroke();
         ctx.strokeStyle = C.bad; ctx.lineWidth = 2.5; ctx.stroke(); ctx.lineCap = 'butt';
       }
-      if (it.stack) label(`\u00d7${it.stack}`, px - HW - 4, py - HH - 6, C.text, 12, 'right', true);
       if (sc.selId === u.id) {           // selection brackets
         ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5;
         const bx = HW + 6, by = HH + 6, t = 6; ctx.beginPath();

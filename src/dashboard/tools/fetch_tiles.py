@@ -3,7 +3,8 @@
 
 Run once while online:   python3 src/dashboard/tools/fetch_tiles.py
 The dashboard then finds tiles/manifest.json and uses only these local tiles, so in the
-field no map request leaves the machine. Delete the tiles/ folder to go back to online imagery.
+field no map request leaves the machine. `--clear` removes the cache again (back to online imagery).
+The manifest is a tracked file that ships empty; do not commit it after fetching.
 
 Check the imagery provider's terms before caching tiles in bulk for offline use.
 """
@@ -11,6 +12,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 import time
 import urllib.request
@@ -18,6 +20,7 @@ import urllib.request
 URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
 # Sector KESTREL (config.js SECTOR) with a margin: south, west, north, east.
 SECTOR_BBOX = (51.93, 12.80, 52.12, 13.21)
+EMPTY_MANIFEST = '{"minZoom": null, "maxZoom": null, "tiles": 0}\n'
 
 
 def tile_xy(lat, lon, z):
@@ -34,9 +37,20 @@ def main():
     ap.add_argument("--bbox", type=float, nargs=4, default=SECTOR_BBOX, metavar=("SOUTH", "WEST", "NORTH", "EAST"))
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tiles"))
     ap.add_argument("--delay", type=float, default=0.05, help="pause between requests [s]")
+    ap.add_argument("--clear", action="store_true", help="delete the cached tiles and reset the manifest")
     args = ap.parse_args()
     south, west, north, east = args.bbox
     out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+
+    if args.clear:
+        for name in os.listdir(out):
+            if name.isdigit():
+                shutil.rmtree(os.path.join(out, name))
+        with open(os.path.join(out, "manifest.json"), "w") as f:
+            f.write(EMPTY_MANIFEST)
+        print("tile cache cleared: %s" % out)
+        return 0
 
     jobs = []
     for z in range(args.zoom_min, args.zoom_max + 1):

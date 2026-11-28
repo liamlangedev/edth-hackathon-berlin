@@ -1,7 +1,7 @@
 // Wiring: data source -> unit store -> alarms / panel / map / log. Deploy, AO and interop live here.
 import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI, IMAGERY, COVERAGE as CV, JAMMERS, FEED } from './config.js';
 import { toLocal, toGeo, gridRef, mgrs, parseMgrs, inSector } from './geo.js';
-import { meshLinks, coverage, linkBetween, routes, aoGrid } from './model.js';
+import { meshLinks, coverage, linkBetween, routes, aoGrid, healthyCoverage, lostCells } from './model.js';
 import { createMap } from './map.js';
 import { snapshot, toCoT, toCoTEvents, toCoTFile, toGeoJSON, toKML } from './export.js';
 import { SimSource } from './sim.js';
@@ -23,7 +23,7 @@ const st = {
   ao: [],                  // area of operations polygon [{x, y}], local metres
   cell: CV.defaultCell,    // coverage cell size [m]
   grid: aoGrid([], CV.defaultCell),
-  base: null,              // accepted coverage baseline { pct, cls } for the current AO and cell size
+  base: null,              // coverage baseline { pct, cls, manual } for the current AO and cell size
   aoDraw: null,            // SET AO tool: { pts, hover }
   deploy: null,            // { unitId, hover, pt, cov, route, armed }
   orders: new Map(),       // unitId -> { unitId, x, y, seq, acked, state }
@@ -150,8 +150,14 @@ function derive() {
   const cov = silent || !list.length || !st.grid.n ? null : coverage(list, st.grid, e);
   // Baseline = what the AO should have with every known unit up and no jamming. It is never taken
   // from a degraded picture; only SET BASELINE replaces it with the current one.
-  if (cov && !st.base) { const h = coverage(list.map((u) => ({ ...u, up: true })), st.grid); st.base = { pct: h.pct, cls: h.cls }; }
-  if (cov) { cov.lostCells = 0; for (let i = 0; i < cov.total; i++) if (cov.cls[i] === 0 && st.base.cls[i] !== 0) cov.lostCells++; }
+  // It is recomputed on every pass (the roster may still be filling, units get redeployed), unless
+  // the operator has frozen a baseline; that one ends when coverage is back at the model's level.
+  if (cov) {
+    const h = healthyCoverage(list, st.grid);
+    if (st.base && st.base.manual && cov.pct >= h.pct) { st.base = null; log('SYS', 'COVERAGE RECOVERED — BASELINE BACK TO THE MODEL'); }
+    if (!st.base || !st.base.manual) st.base = { pct: h.pct, cls: h.cls, manual: false };
+    cov.lostCells = lostCells(cov, st.base.cls);
+  }
   derived = { list, links: silent ? [] : meshLinks(list, e), cov, paths, silent };
   evalAlarms(now);
   // "Known" = the operator has acknowledged every alarm behind this unit's current condition.
@@ -395,38 +401,42 @@ function renderUnits() {
 function renderCov() {
   const c = derived.cov;
   let h;
-  if (!st.ao.length) h = '<span><i>PRED COVERAGE</i><b>AO NOT SET</b></span><span class="dim">DRAW ONE WITH SET AO (A)</span>';
-  else if (!c) h = `<span><i>PRED COVERAGE</i><b>NO DATA</b></span><span class="dim">${st.grid.n} CELLS NOT RATED</span>`;
+  if (!st.ao.length) h = '<span><i>PRED COV</i><b>AO NOT SET</b></span><span class="dim">DRAW ONE WITH SET AO (A)</span>';
+  else if (!c) h = `<span><i>PRED COV</i><b>NO DATA</b></span><span class="dim">${st.grid.n} CELLS NOT RATED</span>`;
   // Counts are cells of the AO.
   else {
     const drop = st.base ? st.base.pct - c.pct : 0, a = alarms.get('cov');
     const cls = a && a.active ? a.sev : '';
-    h = `<span><i>PRED COVERAGE</i><b class="big ${cls}">${c.pct}%</b>${cls ? ` <b class="${cls}">▼${drop} FROM ${st.base.pct}%</b>` : ''}</span>` +
-      (c.lostCells ? `<span><i>LOST VS BASELINE</i><b class="bad">${c.lostCells}</b></span>` : '') +
-      `<span><i>NO LINK</i><b>${c.none}</b>/${c.total}</span><span><i>MARGINAL</i><b>${c.marginal}</b></span>` +
-      (c.jammed ? `<span><i>JAMMED</i><b class="bad">${c.jammed}</b></span>` : '');
+    // One row: the numbers only. What they mean, the totals and SET BASELINE are behind (i).
+    h = `<span><i>PRED COV</i><b class="big ${cls}">${c.pct}%</b>${drop > 0 ? ` <b class="${cls}">▼${drop}</b>` : ''}</span>` +
+      (c.lostCells ? `<span><i>LOST</i><b class="bad">${c.lostCells}</b></span>` : '') +
+      `<span><i>NO LINK</i><b>${c.none}</b></span><span><i>MARG</i><b>${c.marginal}</b></span>` +
+      (c.jammed ? `<span><i>JAM</i><b class="bad">${c.jammed}</b></span>` : '');
   }
   setHtml($('covText'), h);
   // SET BASELINE is offered only when the picture differs from the accepted one.
-  $('covBase').hidden = !(c && st.base && (c.pct !== st.base.pct || c.lostCells));
+  const differs = !!(c && st.base && (c.pct !== st.base.pct || c.lostCells));
+  $('covBase').disabled = !differs;
+  setHtml($('covNow'), !c ? 'NOW: not rated.' : `NOW: <b>${c.pct}%</b> of ${c.total} cells have a predicted link (${c.good} good, ${c.marginal} marginal, ${c.none} none${c.jammed ? `, ${c.jammed} jammed` : ''}). ` +
+    `BASELINE: <b>${st.base.pct}%</b> (${st.base.manual ? 'set by operator' : 'model: all known units up, no jamming'})${c.lostCells ? `, <b class="bad">${c.lostCells} cells lost</b> since` : ''}.`);
   for (const b of $('covstat').querySelectorAll('[data-cell]')) b.setAttribute('aria-pressed', String(+b.dataset.cell === st.cell));
 }
-$('covHelp').innerHTML = `<b>PRED COVERAGE</b> is a prediction, not a measurement: the share of cells inside the AO where a UAV at ${R.refRxAlt} m AGL should have a link.<br>
+$('covHelpText').innerHTML = `<b>PRED COV</b> (predicted coverage) is a prediction, not a measurement: the share of cells inside the AO where a UAV at ${R.refRxAlt} m AGL should have a link.<br>
   Each cell is rated at its centre: the best relay's received level (TX power, antenna gain, path loss over distance, height advantage of balloons) minus receiver sensitivity, minus any jamming loss. That is the link margin.<br>
   <b>GOOD</b> ≥ ${CV.goodMargin} dB, no tint. <b class="warn">MARGINAL</b> ${CV.minMargin}–${CV.goodMargin} dB, yellow dots. <b class="bad">NO LINK</b> below ${CV.minMargin} dB, red hatch. <b class="bad">JAMMED</b> = jammer costs ≥ ${CV.jamDegrade} dB, cross-hatch.<br>
   Only relays that are online and reach the ground station count. Cells outside the AO are not rated. The baseline is what the AO should have with every known unit online and no jamming. Cells without a link in the baseline are hatched grey; cells that have lost their link since are hatched red, and the percentage turns yellow or red when it falls ${UI.covDropWarn} / ${UI.covDropBad} points below the baseline. It stays that way until coverage recovers or you press SET BASELINE.`;
 $('covstat').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.cell) setCell(+b.dataset.cell);
-  else if (b.id === 'covBase') setBaseline();
   else { $('covHelp').hidden = !$('covHelp').hidden; b.setAttribute('aria-expanded', String(!$('covHelp').hidden)); }
 });
 
+$('covBase').addEventListener('click', () => setBaseline());
 // The operator explicitly accepts the current picture as the new normal.
 function setBaseline() {
   const c = derived.cov; if (!c) return;
   log('SYS', `COVERAGE BASELINE SET TO ${c.pct}% BY OPERATOR (WAS ${st.base.pct}%)`);
-  st.base = { pct: c.pct, cls: c.cls };
+  st.base = { pct: c.pct, cls: c.cls, manual: true };
   alarms.delete('cov');
   refresh();
   $('covInfo').focus();
@@ -486,7 +496,7 @@ function finishAo() {
   const d = st.aoDraw; if (!d) return;
   const bad = aoProblem(d.pts);
   if (bad) { aoMsg(`AO REJECTED: ${bad}`); log('SYS', `AO REJECTED — ${bad}`, 'warn'); return; }
-  st.aoDraw = null; syncAoUi();
+  st.aoDraw = null; aoMsg(''); syncAoUi();
   setAo(d.pts, { refit: false });
   log('SYS', `AO SET — ${st.grid.n} CELLS OF ${st.cell} M`);
 }
@@ -643,7 +653,7 @@ function abortOrder(id) {
   st.cmds.set(seq, cmd);
   o.base = o.state = 'ABORTING';
   log('CMD', `#${p4(seq)} ABORT ORDER ${id}`, '', cmd);
-  source.send({ typ: 'ABORT', dst: id, seq });
+  source.send({ typ: 'ABORT', dst: id, seq, ref: o.seq });
   refresh();
 }
 function clearOrder(id) {
@@ -894,6 +904,7 @@ window.addEventListener('keydown', (e) => {
 (async () => {
   let local = null;
   if (params.get('tiles') !== 'online') {
+    // The repo ships an empty manifest (no zoom range), so this request never 404s.
     try { const r = await fetch('tiles/manifest.json', { cache: 'no-store' }); if (r.ok) local = await r.json(); } catch { /* no cache */ }
   }
   if (local && Number.isInteger(local.minZoom) && Number.isInteger(local.maxZoom)) {
