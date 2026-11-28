@@ -146,6 +146,19 @@ Ein erneuter HTTP-Versuch desselben Empfangsvorgangs verwendet dieselbe Erfassun
 
 **Abnahme:** Eine Station ohne Position, eine mit alter manueller Position und eine mit bestätigter aktueller Position erscheinen mit korrektem Kenntnisstand. Ein späteres Positionsupdate ändert keinen früheren Replay-Zeitpunkt. Verbindungslinien öffnen ihre tatsächlichen Ereignisse auch jenseits der jüngsten Journalzeilen. Ohne Internet bleiben die vereinbarte Karte und die Stationsliste nutzbar. Ein fehlender Kartenhintergrund hat einen sichtbaren Fehlerzustand.
 
+### Phase 4b · Winddrift in Karte und Planung
+
+**Dateien:** `src/wind.py` (fertig), `src/server.py` (`GET /api/wind`, `POST /api/flight-plan`, fertig), `src/static/app.js` und `src/static/index.html` (Oberfläche), `data/wind-forecast-sample.json` (Offline-Profil, fertig). Spezifikation und Datenverträge stehen im [Fusion-Plan, Abschnitte 4.4/4.5 und F6](claude-fusion-plan.md#44-wind-profile-contract).
+
+- [ ] Startpunkt wählen, Ziel setzen, Modus (`float`/`lift`), Druckfläche und Ankunftszeit einstellen.
+- [ ] Modellierte Spur als Linie auf der Karte zeichnen, mit einem dauerhaften Hinweis `MODELLED — NOT A MEASUREMENT`, Quelle, Modell und Abrufzeit.
+- [ ] Kandidaten-Release-Zeitpunkte mit Fehlabstand und Empfindlichkeitsbreite als sortierte Liste zeigen.
+- [ ] Ohne Netz auf das aufgezeichnete Profil aus `data/` zurückfallen und dies sichtbar machen, statt still zu scheitern.
+- [ ] Eine Driftausführung als eigenes Artefakt halten; sie darf gemessene Stationen, Verbindungen oder Messwerte nicht verändern.
+- [ ] Eine modellierte Spur mit einem tatsächlich verfolgten Flug oder einer belegten Referenztrajektorie vergleichen und die Abweichung protokollieren. Vorher bleibt die Genauigkeit ungeprüft.
+
+**Abnahme:** Dasselbe aufgezeichnete Profil ergibt in CLI, API und Oberfläche dieselbe Spur. Bei abgeschaltetem Netz verwendet die Oberfläche das aufgezeichnete Profil und zeigt dessen Herkunft. Die Karte zeigt Spur und Release-Fenster mit Modellkennzeichen. Eine Driftausführung ändert keinen gemessenen Zustand. Eine größere angenommene Windunsicherheit verbreitert die Breite, eine kleinere verengt sie.
+
 ### Phase 5 · Nutzbarkeit und Erfolg eines Versuchs
 
 **Dateien:** Laufanforderungen und Ergebnisberechnung im Server, Ergebnisübersicht in der Anwendung.

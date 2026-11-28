@@ -196,6 +196,64 @@ Describe only verified modules: device identity/connection, capability names, ty
 
 Each run exports raw packet/parse events, board/module identity as verified, approved bench configuration, host receive times, metric definitions, and notes. Record actual frames vs unique parsed messages vs duplicates vs errors separately. Don't report delivery ratio or latency without the corresponding measurement definition and raw log.
 
+### 4.4 Wind profile contract
+
+The drift module (`src/wind.py`) consumes a public pressure-level wind forecast. Normalise it once into this shape; never pass a raw provider response into the model.
+
+```json
+{
+  "provenance": {"source": "open-meteo", "endpoint": "...", "model": "icon_eu",
+                 "retrievedAt": "2026-11-28T04:22:10Z",
+                 "note": "Public forecast model output; not a measurement."},
+  "latitude": 52.51, "longitude": 13.41, "elevation": 38.0,
+  "levels": [1000, 925, 850, 700, 500],
+  "hours": [
+    {"time": "2026-11-28T00:00Z", "epoch": 1795824000.0,
+     "levels": {"850": {"height_m": 1544.0, "speed_ms": 8.75, "from_deg": 104.0}}}
+  ]
+}
+```
+
+Rules:
+
+- `speed_ms` is metres per second. Providers usually return km/h; convert on ingest (×1000/3600) and reject an unexpected unit instead of guessing.
+- `from_deg` is the meteorological *from* direction, clockwise from north. Do not silently switch to a *toward* convention.
+- `height_m` is the geopotential height of the pressure level. A level missing speed, direction **or** height is dropped, never filled in.
+- `provenance` is mandatory and travels with every result into the UI and the export.
+- A recorded profile may be stored under `data/` for offline runs (`data/wind-forecast-sample.json`). Tests and the offline API path use a recorded profile and never touch the network.
+
+### 4.5 Drift-plan contract
+
+The forward track (`simulate`) and the release-time search (`plan_release`) return model output, not a position fix:
+
+```json
+{
+  "launch": [52.52, 13.41], "target": [52.7, 14.4],
+  "arrival_s": 14400.0, "mode": "float", "float_level": 850,
+  "assumption": "Sensitivity band uses an assumed wind error of 15% and 10 deg direction offset; it is not a calibrated forecast uncertainty.",
+  "candidates": [
+    {"start_hour": 0, "start_time": "2026-11-28T00:00Z",
+     "end_lat": 52.814, "end_lon": 11.443, "end_height_m": 1544.0,
+     "miss_m": 199300.0, "miss_band_m": [179000.0, 219800.0]}
+  ]
+}
+```
+
+Algorithm (fixed, so a second implementer reproduces the same numbers):
+
+1. Convert each level to `(height_m, u, v)` with `u = -speed·sin(from)` and `v = -speed·cos(from)` (east/north, m/s).
+2. Build a per-hour vertical column, sort by height, and interpolate linearly between levels. Below the lowest / above the highest level, clamp to the nearest level (documented, never an invented gradient).
+3. Interpolate linearly in time between two forecast hours for a requested instant.
+4. Integrate the track with a small fixed step (`dt`, default 30 s): `dlat = v·dt/R`, `dlon = u·dt/(R·cos(lat))`, `R = 6 371 000 m`. `mode=float` holds the level's geopotential height; `mode=lift` rises at `rise_m_per_min` to that height, then floats.
+5. Inverse search: for every candidate start hour, integrate to `arrival_s` and record the great-circle miss distance to the target; sort ascending.
+6. Sensitivity band: re-integrate with the wind speed scaled by `1 ± wind_error` and the *from* direction offset by `± direction_error_deg`, and report the min/max miss. Label it as an **assumed** error spread, never as a calibrated uncertainty.
+
+Hard limits:
+
+- Output is `MODELLED — NOT A MEASUREMENT`. It is never a guaranteed landing point, a delivery confirmation, or a placement guarantee.
+- No transmit, valve, release or drop actuation. No covert-communication, low-probability-of-intercept or EW function.
+- The only network call is the forecast fetch; the map, capture and the rest of the platform stay offline.
+
 ## 5. Dashboard
 
 ### A. Live/replay timeline (primary)
@@ -291,11 +349,20 @@ Claude implements one milestone/PR at a time and updates this checklist with evi
 
 ### F6 — Analysis and wind-drift planning
 
-- [ ] Separate synthetic graph/failure analysis from measured data and test storage/API isolation.
-- [x] Implement the wind-layer drift module (`src/wind.py`) with the forecast data contract, forward track and release-time search; ship tests and a recorded offline profile (`data/wind-forecast-sample.json`).
-- [ ] Wire the drift module into the UI with provenance, sensitivity band and an explicit `MODELLED — NOT A MEASUREMENT` label; no covert-communication or EW output.
+**Implemented:** `src/wind.py` (profile ingestion, `simulate`, `plan_release`), `src/test_wind.py` (15 offline tests), `data/wind-forecast-sample.json`, and the `GET /api/wind` / `POST /api/flight-plan` endpoints with a recorded-profile path for offline use.
 
-**Gate:** analysis cannot mutate live state; drift output is labelled as a model result and never presented as a measured position or a delivery confirmation.
+- [ ] Separate synthetic graph/failure analysis from measured data and test storage/API isolation.
+- [x] Implement the forecast data contract (4.4) with provenance and unit/level validation.
+- [x] Implement the forward track (float and lift) and the release-time search with a sensitivity band (4.5).
+- [x] Ship a recorded offline profile and offline tests that reproduce the analytic cases.
+- [ ] Wire the drift module into the UI: launch point, target, mode/level, the modelled track on the map, the candidate release times with their band, and a persistent `MODELLED — NOT A MEASUREMENT` badge.
+- [ ] Make the offline path first-class in the UI: load a recorded profile from `data/` when the network is unavailable, and show the forecast retrieval time and model instead of failing silently.
+- [ ] Keep drift state out of the measured store: a drift run is its own artefact and never mutates stations, links or readings.
+- [ ] Compare one modelled track against an actual tracked flight or a documented reference trajectory and record the difference; until then the model's accuracy is unverified.
+
+**Acceptance:** A recorded profile produces the same track in the CLI, the API and the UI. With the network off, the UI falls back to the recorded profile and shows its provenance. The map draws the modelled track and candidate release times, all carrying the model badge. A drift run never changes a measured station or link. The band widens when the assumed wind error is raised and shrinks when it is lowered.
+
+**Gate:** analysis cannot mutate live state; drift output is labelled as a model result and never presented as a measured position or a delivery confirmation. One real trajectory comparison exists before any accuracy is claimed.
 
 ### F7 — Packaging and independent review
 
@@ -307,7 +374,7 @@ Claude implements one milestone/PR at a time and updates this checklist with evi
 
 ## 8. Definition of done
 
-A clean offline checkout connects actual CC1101 tabletop nodes, shows packets actually received, observed topology evidence, parse/errors, freshness/disconnect/recovery, and actual sensor data if a sensor is available; saves/replays authentic logs; and runs tests. When hardware isn't attached, it clearly says `NOT CONNECTED`. Optional analysis remains isolated. Every performance claim links to raw evidence and exact setup.
+A clean offline checkout connects actual CC1101 tabletop nodes, shows packets actually received, observed topology evidence, parse/errors, freshness/disconnect/recovery, and actual sensor data if a sensor is available; saves/replays authentic logs; and runs tests. When hardware isn't attached, it clearly says `NOT CONNECTED`. Optional analysis remains isolated. Any wind-drift output is labelled as a model with a stated sensitivity band and is never presented as a measured position. Every performance claim links to raw evidence and exact setup.
 
 ## 9. Critical independent review — no fake field personas
 
@@ -318,6 +385,7 @@ Use rigorous reviews from labeled analytical perspectives, but do **not** rolepl
 3. **Embedded/software:** packet parsing, timestamp semantics, driver/adapter errors, reproducible test.
 4. **Safety/compliance:** accidental physical-release/flight/operational features and truthful labels.
 5. **Critical product/user:** actual user need, decision supported by dashboard, evidence behind each claim.
+6. **Wind-drift/atmospheric:** units and direction convention, interpolation/clamp limits, the integration step and its convergence, offline reproduction from a recorded profile, and that the band is an assumed-error spread rather than a calibrated one. Confirms output is `MODELLED`, not measured, and contains no EW/covert function.
 
 Each review must give file/test references, severity, reproducible finding, acceptance criterion and dissent. No jammer resistance, concealment, low-observability or electronic-attack analysis. Wind-drift tracks are reviewed as model output with an explicit error band, never as a delivery or placement guarantee.
 
