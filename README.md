@@ -15,6 +15,10 @@ Es gibt zwei dokumentierte Prüfstandsaufbauten: den direkten Link aus `hardware
 - [Produktidee, offene Anforderungen und Mentorenfragen](docs/product-direction.md)
 - [Auftrag an Hardware/Firmware und gemeinsame Schnittstelle](docs/hardware-software-handoff.md)
 
+## Operator-Dashboard (Entwurf, PR #6)
+
+Getrennt vom Sensor-Dashboard: [src/dashboard/](src/dashboard/README.md) ist eine eigene Kartenansicht (MGRS, AO, Abdeckung, Alarme, CoT/GeoJSON/KML-Export, Simulator). Start: `cd src/dashboard && python3 -m http.server 5190`, dann <http://localhost:5190>. Sie zeigt **simulierte** Daten; eine Anbindung an die Ereignis-API gibt es nicht. Screenshots: [demo/screenshots/](demo/screenshots/).
+
 ## Lokales Dashboard starten
 
 ```bash

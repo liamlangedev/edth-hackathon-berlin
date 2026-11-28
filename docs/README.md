@@ -19,3 +19,4 @@
 - [Fusion-TODO mit Realitätscheck und Kartenansicht](claude-fusion-plan.md) — Vergleiche mit bestehenden Systemen, priorisierte Fehler, geografische Stationen, diagnostische Hinweise und Abnahmekriterien.
 - [Branch map](branch-map.md) — reviewed PRs/branches, file overlaps, ownership, cleanup sequence.
 - [Offline lab testbed design](2025-11-28-offline-lab-testbed-design.md) — historischer Laborentwurf.
+- [Operator-Dashboard (Entwurf, PR #6)](../src/dashboard/README.md) — eigene Karten-/CoT-Ansicht mit Simulator, getrennt vom Sensor-Dashboard

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesh C2</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <span class="brand">MESH C2</span>
+  <span id="sector"></span>
+  <span id="srcTag" class="tag">SIM</span>
+  <span id="hb" title="Time since the last message from the data source"></span>
+  <span id="net"></span>
+  <span class="grow"></span>
+  <button type="button" id="btnNight" aria-pressed="false" title="Night mode: low-luminance display (N)">NIGHT <kbd>N</kbd></button>
+  <span id="utc"></span>
+</header>
+
+<aside id="side">
+  <nav id="menu">
+    <button type="button" id="btnDeploy" class="primary" title="Send a unit to a point on the map">DEPLOY <kbd>D</kbd></button>
+    <button type="button" id="btnAo" title="Draw the area of operations that coverage is measured in">SET AO <kbd>A</kbd></button>
+    <span class="grow"></span>
+    <button type="button" id="btnExport" aria-haspopup="true" aria-expanded="false" title="Download units, AO and coverage for other tools">EXPORT</button>
+    <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">FEED</button>
+    <div id="exportMenu" hidden>
+      <button type="button" data-fmt="cot">CoT XML <span>TAK / ATAK</span></button>
+      <button type="button" data-fmt="geojson">GeoJSON <span>GIS, web maps</span></button>
+      <button type="button" data-fmt="kml">KML <span>Google Earth, ATAK</span></button>
+    </div>
+    <span class="brk"></span>
+    <span class="lbl">SHOW</span>
+    <button type="button" data-layer="cov" title="Coverage shading">COVERAGE</button>
+    <button type="button" data-layer="links">LINKS</button>
+    <button type="button" data-layer="sat" title="Satellite imagery (needs internet); off = plain grid map">SATELLITE</button>
+  </nav>
+  <section id="alarms" aria-label="Alarms">
+    <div id="alarmHead"></div>
+    <ul id="alarmList"></ul>
+  </section>
+  <div id="unitsHead"></div>
+  <ul id="units" aria-label="Units"></ul>
+  <div id="scenario">
+    <span class="lbl">SIM SCENARIO</span>
+    <button type="button" data-cond="starlinkOff" title="Starlink is down: all data runs over the radio mesh">STARLINK OFF</button>
+    <button type="button" data-cond="gpsJam" class="caution" title="GPS is jammed: UAV positions are estimated from mesh signal strength">GPS JAMMED</button>
+    <button type="button" data-cond="jammer" class="caution" title="A ground jammer degrades reception around it">RF JAMMER</button>
+    <button type="button" data-cond="stealth" title="Radio silence: no beacons, static nodes report only every 5 s">STEALTH</button>
+  </div>
+</aside>
+
+<main>
+  <div id="mapwrap">
+    <canvas id="map"></canvas>
+    <div id="covstat" class="ov">
+      <span id="covText"></span>
+      <span class="cells"><i>CELL</i><button type="button" data-cell="250">250 M</button><button type="button" data-cell="500">500 M</button><button type="button" data-cell="1000">1 KM</button></span>
+      <button type="button" id="covInfo" aria-expanded="false" title="How coverage is computed">i</button>
+    </div>
+    <div id="covHelp" class="ov" hidden>
+      <div id="covHelpText"></div>
+      <p id="covNow"></p>
+      <button type="button" id="covBase" disabled title="Accept the current predicted coverage as the new normal">SET BASELINE</button>
+    </div>
+    <div id="staleBanner" hidden></div>
+    <div id="simmark" class="ov">SIMULATED DATA</div>
+    <div id="zoom" class="ov">
+      <button type="button" data-zoom="in" title="Zoom in">+</button>
+      <button type="button" data-zoom="out" title="Zoom out">&minus;</button>
+      <button type="button" data-zoom="fit" title="Fit the AO (F)">FIT</button>
+    </div>
+    <div id="cursor" class="ov"></div>
+    <div id="attrib"></div>
+    <div id="legend" class="ov">
+      <div><span><i class="sw marg"></i>MARGINAL</span><span><i class="sw gapbase"></i>NO LINK</span><span><i class="sw gap"></i>LINK LOST VS BASELINE</span><span><i class="sw jam"></i>JAMMED</span></div>
+      <div><span><i class="ln"></i>LINK</span><span><i class="ln warn"></i>MARGINAL LINK</span><span><i class="ln bad"></i>LOST</span><span><i class="chip new"></i>NEW</span><span><i class="chip"></i>ACKED</span></div>
+    </div>
+  </div>
+  <div id="bottom">
+    <section id="log" aria-label="Event log"><ol id="logList"></ol></section>
+    <div id="toolHint" hidden>
+      <h2>SET AO</h2>
+      <span class="keys">CLICK ADD POINT <b>·</b> ENTER CLOSE <b>·</b> BACKSPACE UNDO <b>·</b> ESC CANCEL</span>
+      <label for="aoMgrs">MGRS</label><input id="aoMgrs" type="text" placeholder="UT 6300 6600" autocomplete="off" spellcheck="false">
+      <span id="aoMsg" role="status"></span>
+      <span class="grow"></span>
+      <button type="button" id="aoDone">CLOSE AO</button>
+      <button type="button" id="aoClear" title="Remove the AO; coverage is then not rated">CLEAR AO</button>
+    </div>
+    <div id="deploy" hidden>
+      <h2>DEPLOY</h2>
+      <div class="col"><div class="row"><i>UNIT</i><div class="chips" id="dpChips"></div></div></div>
+      <div class="col">
+        <div class="row"><i><label for="dpMgrs">TO</label></i><span><input id="dpMgrs" type="text" placeholder="MGRS OR CLICK MAP" autocomplete="off" spellcheck="false"> <span id="dpNote" class="dim"></span></span></div>
+        <div class="row"><i>DIST</i><span id="dpDist"></span></div>
+        <div class="row"><i>COV</i><span id="dpCov"></span></div>
+        <div class="row"><i>LINK</i><span id="dpLink"></span></div>
+      </div>
+      <div class="act">
+        <button type="button" id="dpArm" class="arm" hidden>ARM</button>
+        <button type="button" id="dpSend" class="primary" disabled>SEND</button>
+        <button type="button" id="dpCancel">CANCEL <kbd>ESC</kbd></button>
+      </div>
+    </div>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
