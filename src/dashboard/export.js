@@ -3,6 +3,12 @@
 //   GeoJSON  (QGIS, web maps, anything)
 //   KML      (Google Earth, ATAK import)
 // Everything is built from one plain snapshot so the file export and the live feed agree.
+//
+// Heights: nodes report height above ground (AGL). We have no terrain or geoid model, so
+//   - CoT carries hae="9999999" (the CoT value for "unknown") and the AGL height in <remarks>,
+//   - GeoJSON positions are 2D (no z); the height is in properties.alt_agl_m,
+//   - KML uses altitudeMode relativeToGround, which is AGL by definition.
+// Simulated data: every CoT uid and callsign is prefixed "SIM-" so it cannot pass for a real track.
 import { ROLES, RADIO as R } from './config.js';
 import { toGeo, mgrs } from './geo.js';
 import { jamRadius, CLS } from './model.js';
@@ -26,7 +32,7 @@ export function snapshot({ units, ao, cov, jammers, sim }) {
     units: units.map((u) => {
       const [lat, lon] = ll(u.x, u.y);
       return {
-        id: u.id, role: u.role, type: ROLES[u.role].label, lat, lon, alt: u.alt, mgrs: mgrs(u.x, u.y),
+        id: u.id, role: u.role, type: ROLES[u.role].label, lat, lon, alt_agl_m: u.alt, mgrs: mgrs(u.x, u.y),
         status: u.status, issue: u.reason || '', battery: u.batt, latency_ms: u.rtt, rssi_dbm: u.rssi, lqi: u.lqi,
         loss_pct: Math.round(u.loss * 10) / 10, hops: Math.max(0, u.via.length - 1), via: u.via, mode: u.mode, band: u.band,
         imu: u.imu, speed_ms: u.spd, heading_deg: u.hdg, fix: u.fix, epe_m: u.epe, last_seen: new Date(u.lastSeen).toISOString(),
@@ -38,11 +44,18 @@ export function snapshot({ units, ao, cov, jammers, sim }) {
   };
 }
 
-// ---- GeoJSON (coordinates are lon, lat) ----
+// ---- GeoJSON (coordinates are lon, lat; no z, see header) ----
+// RFC 7946: exterior rings run counter-clockwise.
+function ring(pts) {
+  const r = pts.map(([lat, lon]) => [lon, lat]);
+  let a = 0;
+  for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  if (a < 0) r.reverse();
+  return [[...r, r[0]]];
+}
 export function toGeoJSON(s, { cells = 'all' } = {}) {
-  const ring = (pts) => [[...pts, pts[0]].map(([lat, lon]) => [lon, lat])];
   const f = [];
-  for (const u of s.units) { const { lat, lon, ...p } = u; f.push({ type: 'Feature', id: u.id, geometry: { type: 'Point', coordinates: [lon, lat, u.alt] }, properties: { kind: 'unit', ...p } }); }
+  for (const u of s.units) { const { lat, lon, ...p } = u; f.push({ type: 'Feature', id: u.id, geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { kind: 'unit', ...p } }); }
   const { cells: cs, ...summary } = s.coverage;
   if (s.ao.length >= 3) f.push({ type: 'Feature', id: 'AO', geometry: { type: 'Polygon', coordinates: ring(s.ao) }, properties: { kind: 'ao', ...summary } });
   for (const j of s.jammers) f.push({ type: 'Feature', id: j.id, geometry: { type: 'Point', coordinates: [j.lon, j.lat] }, properties: { kind: 'jammer', radius_m: j.radius_m } });
@@ -50,41 +63,52 @@ export function toGeoJSON(s, { cells = 'all' } = {}) {
     if (cells === 'degraded' && c.cls === 'good' && !c.jammed) continue;
     f.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: ring(c.ring) }, properties: { kind: 'cell', class: c.cls, margin_db: c.margin, jammed: c.jammed } });
   }
-  return { type: 'FeatureCollection', name: 'mesh-c2', time: s.time, simulated: s.sim, features: f };
+  return { type: 'FeatureCollection', name: 'mesh-c2', time: s.time, simulated: s.sim, altitude_reference: 'none in geometry; properties.alt_agl_m is height above ground', features: f };
 }
 
 // ---- Cursor on Target ----
-function cotEvent({ uid, type, time, staleS, lat, lon, hae = 0, ce = 9999999, how = 'm-g', detail }) {
+const HAE_UNKNOWN = 9999999;
+function cotEvent({ uid, type, time, staleS, lat, lon, ce = 9999999, how = 'm-g', detail }) {
   const t = new Date(time), stale = new Date(t.getTime() + staleS * 1000);
   return `<event version="2.0" uid="${xml(uid)}" type="${type}" how="${how}" time="${t.toISOString()}" start="${t.toISOString()}" stale="${stale.toISOString()}">` +
-    `<point lat="${lat}" lon="${lon}" hae="${hae}" ce="${ce}" le="9999999"/><detail>${detail}</detail></event>`;
+    `<point lat="${lat}" lon="${lon}" hae="${HAE_UNKNOWN}" ce="${ce}" le="9999999"/><detail>${detail}</detail></event>`;
 }
-// One event per unit, one per jammer, plus the AO as a TAK drawing shape. staleS: how long receivers keep it.
-export function toCoT(s, { staleS = 300 } = {}) {
+// One event per unit, one per jammer, plus the AO as a TAK drawing shape.
+// A unit's time / start is when it was last heard and stale = that + staleS, so a silent unit goes
+// stale on the receiver by itself. Returns [{ uid, lost, xml }]; the feed stops repeating lost units.
+export function toCoTEvents(s, { staleS = 300 } = {}) {
+  const pre = s.sim ? 'SIM-' : '';
   const tag = s.sim ? 'SIMULATED. ' : '';
-  const ev = s.units.map((u) => cotEvent({
-    uid: `MESHC2.${u.id}`, type: COT_TYPE[u.role] || 'a-f-G', time: s.time, staleS, lat: u.lat, lon: u.lon, hae: u.alt,
-    ce: u.fix === 'MESH' ? u.epe_m : 10, how: u.fix === 'MESH' ? 'm-r' : 'm-g',
-    detail: `<contact callsign="${xml(u.id)}"/>` +
-      `<remarks>${xml(`${tag}${u.type}. ${u.status}${u.issue ? ` (${u.issue})` : ''}. Latency ${u.latency_ms} ms, loss ${u.loss_pct}%, ${u.hops} hop(s), ${u.mgrs}`)}</remarks>` +
-      (u.battery != null ? `<status battery="${u.battery}"/>` : '') +
-      `<track course="${u.heading_deg || 0}" speed="${u.speed_ms || 0}"/>`,
-  }));
-  for (const j of s.jammers) ev.push(cotEvent({
-    uid: `MESHC2.${j.id}`, type: 'a-h-G', time: s.time, staleS, lat: j.lat, lon: j.lon, ce: j.radius_m, how: 'h-e',
-    detail: `<contact callsign="${xml(j.id)}"/><remarks>${xml(`${tag}RF jammer, degraded reception within ${j.radius_m} m`)}</remarks>`,
-  }));
+  const ev = s.units.map((u) => {
+    const lost = u.status === 'LOST';
+    return {
+      uid: `${pre}MESHC2.${u.id}`, lost,
+      xml: cotEvent({
+        uid: `${pre}MESHC2.${u.id}`, type: COT_TYPE[u.role] || 'a-f-G', time: u.last_seen, staleS, lat: u.lat, lon: u.lon,
+        ce: u.fix === 'MESH' ? u.epe_m : 10, how: u.fix === 'MESH' ? 'm-r' : 'm-g',
+        detail: `<contact callsign="${xml(pre + u.id)}"/>` +
+          `<remarks>${xml(`${tag}${u.type}. ${lost ? `LOST, last heard ${u.last_seen}` : `${u.status}${u.issue ? ` (${u.issue})` : ''}`}. Height ${u.alt_agl_m} m AGL. Latency ${u.latency_ms} ms, loss ${u.loss_pct}%, ${u.hops} hop(s), ${u.mgrs}`)}</remarks>` +
+          (u.battery != null ? `<status battery="${u.battery}"/>` : '') +
+          `<track course="${u.heading_deg || 0}" speed="${u.speed_ms || 0}"/>`,
+      }),
+    };
+  });
+  for (const j of s.jammers) ev.push({ uid: `${pre}MESHC2.${j.id}`, lost: false, xml: cotEvent({
+    uid: `${pre}MESHC2.${j.id}`, type: 'a-h-G', time: s.time, staleS, lat: j.lat, lon: j.lon, ce: j.radius_m, how: 'h-e',
+    detail: `<contact callsign="${xml(pre + j.id)}"/><remarks>${xml(`${tag}RF jammer, degraded reception within ${j.radius_m} m`)}</remarks>`,
+  }) });
   if (s.ao.length >= 3) {
     const c = s.coverage, lat = s.ao.reduce((a, p) => a + p[0], 0) / s.ao.length, lon = s.ao.reduce((a, p) => a + p[1], 0) / s.ao.length;
-    ev.push(cotEvent({
-      uid: 'MESHC2.AO', type: 'u-d-f', time: s.time, staleS, lat: r6(lat), lon: r6(lon), how: 'h-e',
+    ev.push({ uid: `${pre}MESHC2.AO`, lost: false, xml: cotEvent({
+      uid: `${pre}MESHC2.AO`, type: 'u-d-f', time: s.time, staleS, lat: r6(lat), lon: r6(lon), how: 'h-e',
       detail: [...s.ao, s.ao[0]].map(([a, b]) => `<link point="${a},${b}"/>`).join('') +
-        '<strokeColor value="-1"/><strokeWeight value="2.0"/><fillColor value="0"/><labels_on value="true"/><contact callsign="MESH AO"/>' +
-        `<remarks>${xml(`${tag}Mesh coverage ${c.pct}% of AO: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)`)}</remarks>`,
-    }));
+        `<strokeColor value="-1"/><strokeWeight value="2.0"/><fillColor value="0"/><labels_on value="true"/><contact callsign="${pre}MESH AO"/>` +
+        `<remarks>${xml(`${tag}Predicted mesh coverage ${c.pct}% of AO: ${c.good} good, ${c.marginal} marginal, ${c.no_link} no link of ${c.total} cells (${c.cell_m} m)`)}</remarks>`,
+    }) });
   }
   return ev;
 }
+export const toCoT = (s, o) => toCoTEvents(s, o).map((e) => e.xml);
 export const toCoTFile = (s) => `<?xml version="1.0" encoding="UTF-8"?>\n<events>\n${toCoT(s).join('\n')}\n</events>\n`;
 
 // ---- KML (colours are aabbggrr) ----
@@ -93,7 +117,7 @@ export function toKML(s) {
   const poly = (name, style, pts, desc = '') => `<Placemark><name>${xml(name)}</name>${desc ? `<description>${xml(desc)}</description>` : ''}<styleUrl>#${style}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${coords(pts)}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
   const circle = (lat, lon, r) => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * 2 * Math.PI; return [lat + (r * Math.cos(a)) / 110540, lon + (r * Math.sin(a)) / (111320 * Math.cos((lat * Math.PI) / 180))]; });
   const c = s.coverage;
-  const units = s.units.map((u) => `<Placemark><name>${xml(u.id)}</name><description>${xml(`${u.type}, ${u.status}${u.issue ? ` (${u.issue})` : ''}, battery ${u.battery == null ? 'ext' : `${u.battery}%`}, latency ${u.latency_ms} ms, ${u.mgrs}`)}</description><styleUrl>#unit</styleUrl><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${u.lon},${u.lat},${u.alt}</coordinates></Point></Placemark>`).join('');
+  const units = s.units.map((u) => `<Placemark><name>${xml((s.sim ? 'SIM-' : '') + u.id)}</name><description>${xml(`${u.type}, ${u.status}${u.issue ? ` (${u.issue})` : ''}, battery ${u.battery == null ? 'ext' : `${u.battery}%`}, latency ${u.latency_ms} ms, ${u.mgrs}`)}</description><styleUrl>#unit</styleUrl><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>${u.lon},${u.lat},${u.alt_agl_m}</coordinates></Point></Placemark>`).join('');
   const cells = c.cells.filter((x) => x.cls !== 'good' || x.jammed).map((x) => poly(x.jammed ? 'jammed' : x.cls, x.jammed ? 'jam' : x.cls, x.ring, `margin ${x.margin} dB`)).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Mesh C2 ${xml(s.time)}${s.sim ? ' (SIMULATED)' : ''}</name>

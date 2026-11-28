@@ -12,6 +12,7 @@ Run:  python3 cot_bridge.py            (options: --help)
 """
 import argparse
 import json
+import re
 import socket
 import sys
 import time
@@ -19,6 +20,7 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BODY = 16 * 1024 * 1024
+LOCAL_ORIGIN = re.compile(r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$")
 state = {"geojson": None, "time": None, "posts": 0, "events": 0}
 
 
@@ -27,7 +29,11 @@ def make_sender(group, port, iface, ttl):
     sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, ttl)
     sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
     if iface:
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(iface))
+        try:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(iface))
+        except OSError as err:
+            raise SystemExit("cot_bridge: --iface %s is not a usable local IPv4 address (%s). "
+                             "Give the IP of one of this machine's interfaces, e.g. 192.168.1.20." % (iface, err))
     return lambda data: sock.sendto(data, (group, port))
 
 
@@ -55,12 +61,12 @@ def make_handler(send, origins):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             origin = self.headers.get("Origin")
-            if origin in origins:
+            # Browsers may read our answers only from the dashboard or, for the read-only feed,
+            # from other pages served on this machine. A 403 is readable so the dashboard can say why.
+            if origin and (origin in origins or code == 403 or (self.command == "GET" and LOCAL_ORIGIN.match(origin))):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
                 self.send_header("Vary", "Origin")
-            elif self.command == "GET":
-                self.send_header("Access-Control-Allow-Origin", "*")   # the feed is read-only
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(data)
@@ -95,19 +101,23 @@ def make_handler(send, origins):
                     raise ValueError("cot must be a list")
             except (ValueError, AttributeError) as err:
                 return self.reply(400, {"error": str(err)})
-            sent = 0
+            # The GeoJSON feed is updated first: it must not depend on the radio network being up.
+            if isinstance(snap.get("geojson"), dict):
+                state["geojson"] = json.dumps(snap["geojson"]).encode()
+            state["time"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            state["posts"] += 1
+            sent, error = 0, None
             for ev in events:
                 if isinstance(ev, str) and valid_event(ev):
                     try:
                         send(ev.encode())
                         sent += 1
                     except OSError as err:
-                        return self.reply(502, {"error": "multicast send failed: %s" % err, "sent": sent})
-            if isinstance(snap.get("geojson"), dict):
-                state["geojson"] = json.dumps(snap["geojson"]).encode()
-            state["time"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            state["posts"] += 1
+                        error = "multicast send failed: %s" % err
+                        break
             state["events"] += sent
+            if error:
+                return self.reply(502, {"error": error, "sent": sent, "geojson": "updated"})
             self.reply(200, {"sent": sent, "rejected": len(events) - sent})
 
     return Handler

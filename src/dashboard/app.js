@@ -3,7 +3,7 @@ import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI, IMAGERY, COVERAGE as CV
 import { toLocal, toGeo, gridRef, mgrs, inSector } from './geo.js';
 import { meshLinks, coverage, linkBetween, routes, aoGrid } from './model.js';
 import { createMap } from './map.js';
-import { snapshot, toCoT, toCoTFile, toGeoJSON, toKML } from './export.js';
+import { snapshot, toCoT, toCoTEvents, toCoTFile, toGeoJSON, toKML } from './export.js';
 import { SimSource } from './sim.js';
 import { SerialSource } from './serial.js';
 
@@ -358,26 +358,47 @@ $('btnExport').addEventListener('click', () => { $('exportMenu').hidden = !$('ex
 $('exportMenu').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { exportAs(b.dataset.fmt); $('exportMenu').hidden = true; } });
 
 // FEED: post the picture to the local bridge once a second; it relays CoT to TAK and serves GeoJSON.
-const feed = { on: false, ok: null, timer: null };
+// Simulated units are never transmitted unless the page was opened with ?simfeed=1.
+const feed = { on: false, state: null, timer: null, lostSent: new Set() };
+const FEED_MSG = {
+  up: ['FEED UP \u2014 COT TO 239.2.3.1:6969, GEOJSON ON :5191', ''],
+  unreachable: ['FEED: BRIDGE NOT REACHABLE \u2014 START bridge/cot_bridge.py', 'warn'],
+  forbidden: ['FEED: BRIDGE REFUSED THIS PAGE (403) \u2014 START IT WITH --origin ' + location.origin, 'warn'],
+  multicast: ['FEED: BRIDGE UP BUT MULTICAST SEND FAILED \u2014 CHECK NETWORK / --iface (GEOJSON STILL SERVED)', 'warn'],
+  error: ['FEED: BRIDGE ANSWERED WITH AN ERROR', 'warn'],
+};
 async function feedTick() {
   const s = snap();
-  let ok = false;
+  // A lost unit is sent once more (so receivers see it marked LOST), then left to go stale.
+  const cot = [];
+  for (const e of toCoTEvents(s, { staleS: FEED.staleS })) {
+    if (!e.lost) feed.lostSent.delete(e.uid);
+    else if (feed.lostSent.has(e.uid)) continue;
+    else feed.lostSent.add(e.uid);
+    cot.push(e.xml);
+  }
+  let state;
   try {
-    const r = await fetch(FEED.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cot: toCoT(s, { staleS: FEED.staleS }), geojson: toGeoJSON(s, { cells: 'degraded' }) }) });
-    ok = r.ok;
-  } catch { ok = false; }
+    const r = await fetch(FEED.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cot, geojson: toGeoJSON(s, { cells: 'degraded' }) }) });
+    state = r.ok ? 'up' : r.status === 403 ? 'forbidden' : r.status === 502 ? 'multicast' : 'error';
+  } catch { state = 'unreachable'; }
   if (!feed.on) return;
-  if (ok !== feed.ok) log('SYS', ok ? 'FEED UP \u2014 COT TO 239.2.3.1:6969, GEOJSON ON :5191' : 'FEED: BRIDGE NOT REACHABLE \u2014 START bridge/cot_bridge.py', ok ? (feed.ok === false ? 'recover' : '') : 'warn');
-  feed.ok = ok;
-  $('btnFeed').classList.toggle('down', !ok);
+  if (state !== feed.state) log('SYS', FEED_MSG[state][0], state === 'up' && feed.state ? 'recover' : FEED_MSG[state][1]);
+  feed.state = state;
+  $('btnFeed').classList.toggle('down', state !== 'up');
 }
 function setFeed(on) {
-  feed.on = on; feed.ok = null;
+  if (on && source.sim && !params.get('simfeed')) {
+    log('SYS', 'FEED BLOCKED: SIMULATED DATA IS NOT TRANSMITTED \u2014 OPEN WITH ?simfeed=1 TO OVERRIDE (SENT AS SIM-...)', 'warn');
+    return;
+  }
+  feed.on = on; feed.state = null; feed.lostSent.clear();
   clearInterval(feed.timer);
   $('btnFeed').setAttribute('aria-pressed', String(on)); $('btnFeed').classList.remove('down');
   if (on) { feedTick(); feed.timer = setInterval(feedTick, FEED.periodMs); } else log('SYS', 'FEED OFF');
 }
 $('btnFeed').addEventListener('click', () => setFeed(!feed.on));
+if (source.sim && !params.get('simfeed')) $('btnFeed').title = 'Blocked for simulated data. Open the page with ?simfeed=1 to transmit SIM- prefixed units.';
 
 // ---------- input ----------
 const mapEl = $('map');
