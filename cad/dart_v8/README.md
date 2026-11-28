@@ -92,3 +92,12 @@ Einstellungen: 0,2 mm Schicht, 3 Wände, 20 % Gyroid, Brim 6 mm (Platte 1) bzw. 
 Schienen im Heck haben 45°-Fasen. Der Schirmfach-Boden (Ø 47 mm) wird als Brücke gedruckt, eine leicht hängende Unterseite ist innen unkritisch.
 Hinweis: Die Zahnung (25 Zähne, Ø 4,8 mm) ist mit der 0,6er Düse nur grob druckbar. Die Auslöse-Scheibe am besten zusätzlich mit 0,4er Düse drucken und vergleichen.
 Änderung gegenüber dem ersten v8-Stand: Die Seil-Öse sitzt jetzt seitlich bündig am Haubendeckel, damit die Haube kopfüber flach aufliegt.
+
+## Aufteilung auf zwei Drucker (Stand nach Passungstest)
+Passungstest: Die Nabe mit **3 Strichen (0,15 mm Spiel)** passt, gedruckt mit 0,6er Düse. Deshalb wird die Auslöse-Scheibe in der Variante 0,15 verwendet.
+| Datei (Ordner `gcode_2_drucker/`) | Drucker | Teile | Zeit | Filament |
+|---|---|---|---|---|
+| DART_v8_Drucker_04_feine_Teile.bgcode | MK4S HF 0,4 (eure Einstellungen aus der alten Heck-Datei) | Heck mit Finnen, Schlitten, Keil, Ballon-Kupplung, Reserve-Scheibe 0,15 | ca. 3 h 25 min | ca. 119 g |
+| DART_v8_Drucker_06_grobe_Teile.bgcode | MK4S 0,6 | Nase mit Stange, Elektronik-Bucht, Schirmhaube, **Auslöse-Scheibe 0,15** | ca. 4 h 14 min | ca. 129 g |
+Die Auslöse-Scheibe zuerst vom 0,6er nehmen, denn mit dieser Düse wurde die Passung getestet. Die Scheibe vom 0,4er ist Reserve und sitzt eventuell etwas lockerer.
+Beide Platten: 0,2 mm Schicht, 3 Wände, 20 % Gyroid, keine Stützen, Brim 6 mm (0,4er) bzw. 8 mm (0,6er).
