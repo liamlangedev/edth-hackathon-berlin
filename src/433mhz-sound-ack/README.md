@@ -1,60 +1,93 @@
-# 433 MHz sound alarm link with ACK (EDTH Berlin)
+# 433 MHz alarm chain with ACK: 3 ESP boards (EDTH Berlin)
 
-**Status: working.** On 28 Nov 2026 a sound on the transmitter sent message #1, the receiver took it, and the ACK came back.
+**Status: working (28 Nov 2026).** A sound is detected on node 1, node 2 confirms and forwards it, node 3 (base station) confirms and prints it on the serial monitor.
 
-## What it does
+```mermaid
+flowchart LR
+  A["Node 1<br/>NodeMCU + sound sensor"] -- "DATA (433 MHz)" --> B["Node 2<br/>ESP32 receiver / relay"]
+  B -- "ACK" --> A
+  B -- "DATA forwarded" --> C["Node 3<br/>TTGO ESP32 base station"]
+  C -- "ACK" --> B
+  C --> D["USB serial monitor"]
+```
 
-- A NodeMCU (ESP8266) with a CC1101 433 MHz radio and a sound sensor watches for sound.
-- When the sound level goes above the threshold, it sends a numbered message.
-- It waits for an ACK from the receiver. It retries up to 5 times and prints `CONFIRMED` or `NOT CONFIRMED`.
-- An ESP32 with a CC1101 receives the message, prints it, and sends the ACK.
-- A repeated message is ACKed again but not counted twice.
+## What each node does
+
+| Node | Board | Job |
+|---|---|---|
+| 1 | NodeMCU (ESP8266) + CC1101 + sound sensor | Watches the sound level on A0. Above the threshold it sends a numbered message and waits for an ACK from node 2. Up to 5 tries. Prints `CONFIRMED` or `NOT CONFIRMED`. |
+| 2 | ESP32 Dev Module + CC1101 | Accepts DATA only from node 1. Sends an ACK back, then forwards the message to node 3 and waits for its ACK (up to 5 tries). Prints `TAKEN`, then `FORWARDED: base station took it`. |
+| 3 | TTGO ESP32 + CC1101 | Accepts DATA only from node 2. Sends an ACK back, keeps the last request and prints it on the serial monitor (`REQUEST from node 2 ...`). No Wi-Fi, no web server. |
+
+A repeated message is ACKed again but not counted twice. If node 2 took a message but could not forward it, a repeat from node 1 makes node 2 try to forward it again.
 
 ## Hardware
 
-| Part | Transmitter | Receiver |
-|---|---|---|
-| Board | NodeMCU (ESP8266, ESP-12E) | ESP32 Dev Module |
-| Radio | CC1101 (Ebyte E07-M1101D), 3.3 V only | CC1101 (Ebyte E07-M1101D), 3.3 V only |
-| Sound sensor | VCC to 3V3, GND to GND, AO to A0 | not used |
+- CC1101 module: Ebyte E07-M1101D, 433 MHz, **3.3 V only**. Connect the antenna before powering the board.
+- Library: RadioLib 8.x.
+- Serial monitor: 115200 baud on all boards.
 
-### Wiring: NodeMCU transmitter to CC1101
+CC1101 module pins: 1 GND, 2 VCC, 3 GDO0, 4 CSN, 5 SCK, 6 MOSI, 7 MISO, 8 GDO2.
+
+### Node 1: NodeMCU (ESP8266, "NodeMCU 1.0 ESP-12E")
 
 | CC1101 | NodeMCU |
 |---|---|
-| VCC | 3V3 |
 | GND | GND |
-| CSN | D8 |
+| VCC | 3V3 |
 | GDO0 | D1 |
-| GDO2 | D2 |
+| CSN | D8 |
 | SCK | D5 |
 | MOSI | D7 |
 | MISO | D6 |
+| GDO2 | D2 |
 
-### Wiring: ESP32 receiver to CC1101
+Sound sensor: VCC to 3V3, GND to GND, AO to A0. The digital DO pin is not used.
+On the NodeMCU never use the pins SK, SO, SC, S1, S2, S3: they connect to the flash memory.
+
+### Node 2: ESP32 Dev Module
 
 | CC1101 | ESP32 |
 |---|---|
-| VCC | 3V3 |
 | GND | GND |
-| CSN | GPIO 5 |
+| VCC | 3V3 |
 | GDO0 | GPIO 4 |
-| GDO2 | GPIO 16 |
+| CSN | GPIO 5 |
 | SCK | GPIO 18 |
 | MOSI | GPIO 23 |
 | MISO | GPIO 19 |
+| GDO2 | GPIO 16 |
 
-**Note:** The NodeMCU has no GPIO 34. The sound sensor is only on the transmitter, on A0 (analog). The digital DO pin is not used.
+### Node 3: TTGO ESP32 (board "ESP32 Dev Module")
 
-## Radio settings
+![Base station wiring](images/wiring-base-station.svg)
+
+| CC1101 | TTGO |
+|---|---|
+| GND | GND |
+| VCC | **VCC pin** (measured 3.3 V, see below) |
+| GDO0 | GPIO 17 |
+| CSN | GPIO 5 |
+| SCK | GPIO 18 |
+| MOSI | GPIO 23 |
+| MISO | GPIO 19 |
+| GDO2 | GPIO 21 |
+
+The OLED on this board uses GPIO 4, 15 and 16, so those pins are not used for the radio.
+
+**Power on the TTGO.** This board has no pin labelled 3V3. We measured the voltage on its VCC pin before connecting the radio: VCC to 1 kOhm to GPIO 34, GPIO 34 to 2 kOhm to GND, then read the raw ADC value. The reading was steady at 2512 (a 5 V pin would read about 3500 to 4095), so VCC is 3.3 V on this board. **Check your own board the same way. On other ESP32 boards (for example the MiniKit) the pin labelled VCC is 5 V and will destroy the CC1101.**
+
+**Capacitor.** Put a 10 uF capacitor across the module's VCC and GND, close to the module (long leg, +, to VCC).
+
+**Optional series resistor.** A 5.1 **ohm** resistor in series on the VCC wire is optional. It is ohm, not kilo-ohm: the CC1101 draws 15 to 30 mA, and a 5.1 kOhm resistor leaves the module without power. That gives `Radio start failed, code -2` (chip not found).
+
+## Radio settings (the same on all boards)
 
 - Frequency: 434.40 MHz
-- Bit rate: 4.8 kbps
-- Frequency deviation: 20 kHz
+- Bit rate: 4.8 kbps, FSK, deviation 20 kHz
 - RX bandwidth: 162 kHz
 - TX power: 10 dBm
 - Preamble: 64 bits
-- Library: RadioLib 8.x
 
 ## Message format
 
@@ -62,48 +95,49 @@ Six bytes, packed:
 
 | Field | Type | Meaning |
 |---|---|---|
-| nodeId | uint8 | Sender ID (transmitter = 1, receiver = 2) |
+| nodeId | uint8 | Sender: 1 = sound node, 2 = receiver, 3 = base station |
 | messageType | uint8 | 1 = DATA, 2 = ACK |
-| counter | uint16 | Message number. The ACK must return the same number. |
+| counter | uint16 | Message number. The ACK returns the same number. |
 | value | uint16 | Payload |
 
 ## Timing
 
-- Sound threshold: analog level above **50** on A0 (`SOUND_THRESHOLD`). Quiet room readings were about 40 to 41.
-- ACK wait: 1500 ms
-- Max tries: 5
-- Cooldown after a sent message: 3000 ms
+- Sound threshold: analog level above **50** on A0 (`SOUND_THRESHOLD`). Quiet readings were about 15 to 41, so about 60 may be safer if it triggers without sound. The comment in the transmitter sketch still says "quiet is about 15".
+- ACK wait: 1500 ms, max tries: 5, cooldown after a sent message: 3000 ms.
 
 ## Test result (28 Nov 2026)
 
-Transmitter serial monitor (NodeMCU, COM4, 115200 baud):
+Base station serial monitor (TTGO, COM12, 115200 baud):
+
+![Base station serial monitor](images/serial-monitor-base-station.png)
+
+Receiver serial monitor (ESP32, COM10), for the last message:
 
 ```
-Sound #1
+forward #50 to base station (node 3)
   try 1
-CONFIRMED: receiver took the message
+  FORWARDED: base station took it
 ```
 
-Receiver serial monitor (ESP32, COM10, 115200 baud):
-
-```
-TAKEN: node 1 sound #1 value=14 RSSI=-67.50 dBm LQI=9
-```
-
-Screenshot: `serial-monitor.png` (to be added)
+The base station received 14 requests (`total=14`), with RSSI about -24 to -28 dBm because the boards were close together. The transmitter log was not captured in this screenshot.
 
 ## Files
 
-- `433MHz_TRANSMITTER_SOUND_ACK/433MHz_TRANSMITTER_SOUND_ACK.ino`: sound-triggered sender with ACK retries (NodeMCU)
-- `433MHz_RECEIVER_ACK/433MHz_RECEIVER_ACK.ino`: receiver that prints each message and sends ACKs (ESP32)
+- `433MHz_TRANSMITTER_SOUND_ACK/`: node 1, sound-triggered sender with ACK retries (NodeMCU)
+- `433MHz_RECEIVER_ACK/`: node 2, receiver that ACKs node 1 and forwards to node 3 (ESP32)
+- `433MHz_BASE_STATION_ESP32/`: node 3, base station that ACKs node 2 and prints the request (TTGO)
+- `two-board-version/`: the first, simpler version (transmitter, receiver without forwarding). It worked on 28 Nov 2026 and is kept as a backup.
 
-## How to test
+## How to run
 
-1. Flash the receiver to the ESP32. Open its serial monitor at 115200 baud. Wait for `Receiver with ACK ready. Waiting...`.
-2. Flash the transmitter to the NodeMCU. Open its serial monitor at 115200 baud.
-3. Make a sound near the sensor. The transmitter should print `Sound #N`, `try 1`, and `CONFIRMED`. The receiver should print `TAKEN`.
+1. Flash node 3, node 2 and node 1 (any order) and open each serial monitor at 115200 baud.
+2. Node 3 should print `Base station ready. Listening for requests...`, node 2 `Receiver with ACK and forward ready. Waiting...`.
+3. Make a sound near the sensor. Node 1 prints `CONFIRMED`, node 2 prints `TAKEN` then `FORWARDED`, node 3 prints `REQUEST from node 2 ...`.
 
-## Notes
+## Notes and lessons
 
-- Before connecting AO to A0, check that the NodeMCU board has a voltage divider on A0. Without one, A0 takes only about 1 V.
-- The comment next to `SOUND_THRESHOLD` still says "quiet is about 15". Quiet readings are now about 40. Adjust the threshold if the transmitter triggers without sound.
+- **TTGO upload:** it needs download mode. Hold BOOT, tap EN, and keep holding BOOT until the IDE shows `Writing`. The IDE compiles first and then connects, so hold BOOT through the compile too. If you see `Wrong boot mode detected (0x17)`, try again. After the upload, close and reopen the serial monitor and tap EN to see the boot text.
+- `Radio start failed, code -2`: the CC1101 does not answer on SPI. Check the radio power first (3.3 V, no big series resistor), then GND, CSN, MISO and the other wires.
+- On the ESP32, `analogReadMilliVolts` returned 0 on the TTGO. Use the raw `analogRead` value.
+- Before connecting AO to A0 on the NodeMCU, check that its A0 has a voltage divider. Without one, A0 takes only about 1 V.
+- An earlier version of the base station served a Wi-Fi web page. It was removed: the base station now only prints on the serial monitor.

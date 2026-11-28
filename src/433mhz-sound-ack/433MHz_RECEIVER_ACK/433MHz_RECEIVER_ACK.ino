@@ -1,12 +1,11 @@
 // ===============================================================
-//  CC1101 (Ebyte E07-M1101D, 433 MHz)  -  RECEIVER with ACK
-//  Takes each sound message, prints it with RSSI and LQI, and sends an ACK back.
-//  A repeated message is not taken twice, but it is ACKed again,
-//  so the transmitter can stop.
+//  CC1101 (Ebyte E07-M1101D, 433 MHz)  -  RECEIVER (node 2) with ACK and FORWARD
+//  1. Takes each sound message from the sound station (node 1) and prints it.
+//  2. Sends an ACK back, so the sound station can stop.
+//  3. Forwards the message to the base station (node 3) and waits for its ACK.
+//  A repeated message is not taken twice, but it is ACKed again.
 //  Library: "RadioLib" by Jan Gromes, version 8.x
-//  Works on ESP32, ESP8266 (NodeMCU) and Arduino Nano: pins are chosen automatically.
-//  IMPORTANT: the CC1101 is 3.3 V only. ESP32 / ESP8266: wire directly.
-//  Nano only: CSN, SCK and MOSI go through a divider (1 kOhm series + 2 kOhm to GND).
+//  IMPORTANT: the CC1101 is 3.3 V only.
 // ===============================================================
 
 #include <RadioLib.h>
@@ -26,20 +25,24 @@
   const uint8_t PIN_GDO2 = 3;    // module pin 8
 #endif
 
-// ----- Radio parameters (must be the SAME on both boards) -----
+// ----- Radio parameters (must be the SAME on all boards) -----
 const uint32_t RADIO_FREQUENCY_HZ  = 434400000;  // 434.40 MHz
 const uint32_t RADIO_BITRATE_BPS   = 4800;       // 4.8 kbps
 const uint32_t RADIO_FREQ_DEV_HZ   = 20000;      // 20 kHz FSK deviation
 const uint32_t RADIO_RX_BW_HZ      = 162000;     // 162 kHz receiver filter
-const int8_t   TX_POWER_DBM        = 10;         // 10 dBm, used for the ACK
+const int8_t   TX_POWER_DBM        = 10;         // 10 dBm
 const uint16_t RADIO_PREAMBLE_BITS = 64;         // 8-byte preamble
 
 // ----- Protocol settings -----
-const uint8_t NODE_ID   = 2;     // this board
-const uint8_t TYPE_DATA = 1;
-const uint8_t TYPE_ACK  = 2;
+const uint8_t  NODE_ID        = 2;     // this board
+const uint8_t  SOUND_NODE_ID  = 1;     // the sound station (transmitter)
+const uint8_t  BASE_NODE_ID   = 3;     // the base station
+const uint8_t  TYPE_DATA      = 1;
+const uint8_t  TYPE_ACK       = 2;
+const uint8_t  MAX_TRIES      = 5;
+const uint16_t ACK_WAIT_MS    = 1500;
 
-// ----- Message: 6 bytes (same layout as the transmitter) -----
+// ----- Message: 6 bytes (same layout on every board) -----
 struct Message {
   uint8_t  nodeId;
   uint8_t  messageType;
@@ -54,11 +57,13 @@ ConfigFSK_t radioConfig;
 
 Message  inMessage;
 Message  outMessage;
-uint16_t receivedCount = 0;
-uint16_t crcErrorCount = 0;
-uint16_t lastCounter   = 0;
-uint16_t lostCount     = 0;
-bool     firstMessage  = true;
+uint16_t receivedCount  = 0;
+uint16_t crcErrorCount  = 0;
+uint16_t lastCounter    = 0;
+uint16_t lostCount      = 0;
+uint16_t forwardedCount = 0;
+bool     firstMessage   = true;
+bool     lastForwardOk  = true;
 
 volatile bool packetFlag = false;
 
@@ -103,15 +108,56 @@ bool setupRadio() {
   return startListening();
 }
 
-// Send an ACK with the counter number of the message we took
-void sendAck(uint16_t counterValue) {
+// Send one packet with our node ID, then listen again
+bool sendPacket(uint8_t messageType, uint16_t counterValue, uint16_t dataValue) {
   outMessage.nodeId      = NODE_ID;
-  outMessage.messageType = TYPE_ACK;
+  outMessage.messageType = messageType;
   outMessage.counter     = counterValue;
-  outMessage.value       = 0;
-  radio.transmit((uint8_t*)&outMessage, sizeof(outMessage));
-  packetFlag = false;     // ignore the interrupt caused by our own ACK
+  outMessage.value       = dataValue;
+  int16_t state = radio.transmit((uint8_t*)&outMessage, sizeof(outMessage));
+  packetFlag = false;     // ignore the interrupt caused by our own packet
   startListening();
+  return state == RADIOLIB_ERR_NONE;
+}
+
+// Wait for an ACK from one station with the same counter number
+bool waitForAck(uint8_t fromNode, uint16_t counterValue) {
+  unsigned long start = millis();
+  while (millis() - start < ACK_WAIT_MS) {
+    if (packetFlag) {
+      packetFlag = false;
+      int16_t state = radio.readData((uint8_t*)&inMessage, sizeof(inMessage));
+      if (state == RADIOLIB_ERR_NONE &&
+          inMessage.messageType == TYPE_ACK &&
+          inMessage.nodeId == fromNode &&
+          inMessage.counter == counterValue) {
+        return true;
+      }
+      startListening();
+    }
+  }
+  return false;
+}
+
+// Send the message to the base station and wait for its ACK
+bool forwardToBase(uint16_t counterValue, uint16_t dataValue) {
+  Serial.print("  forward #");
+  Serial.print(counterValue);
+  Serial.print(" to base station (node ");
+  Serial.print(BASE_NODE_ID);
+  Serial.println(")");
+  for (uint8_t attempt = 1; attempt <= MAX_TRIES; attempt++) {
+    Serial.print("  try ");
+    Serial.println(attempt);
+    if (sendPacket(TYPE_DATA, counterValue, dataValue) &&
+        waitForAck(BASE_NODE_ID, counterValue)) {
+      forwardedCount++;
+      Serial.println("  FORWARDED: base station took it");
+      return true;
+    }
+  }
+  Serial.println("  NOT FORWARDED after all tries");
+  return false;
 }
 
 // Count lost messages (gap in the counter numbers)
@@ -139,6 +185,8 @@ void printMessage(float rssiDbm, uint8_t lqi) {
   Serial.print(lqi);
   Serial.print("   received=");
   Serial.print(receivedCount);
+  Serial.print(" forwarded=");
+  Serial.print(forwardedCount);
   Serial.print(" lost=");
   Serial.print(lostCount);
   Serial.print(" crcErr=");
@@ -147,15 +195,15 @@ void printMessage(float rssiDbm, uint8_t lqi) {
 
 void setup() {
   Serial.begin(115200);
-  delay(1000);                    // wait for the big capacitor to charge
+  delay(1000);                    // wait for the capacitor to charge
 
   if (!setupRadio()) {
-    Serial.println("Check wiring, 3.3 V power and the capacitor (Nano: also the dividers).");
+    Serial.println("Check wiring and 3.3 V power.");
     while (true) {
       // stop here
     }
   }
-  Serial.println("Receiver with ACK ready. Waiting...");
+  Serial.println("Receiver with ACK and forward ready. Waiting...");
 }
 
 void loop() {
@@ -166,26 +214,32 @@ void loop() {
 
   int16_t state = radio.readData((uint8_t*)&inMessage, sizeof(inMessage));
 
-  if (state == RADIOLIB_ERR_NONE && inMessage.messageType == TYPE_DATA) {
-    float   rssiDbm = radio.getRSSI();   // read these before we send the ACK
-    uint8_t lqi     = radio.getLQI();
+  if (state == RADIOLIB_ERR_NONE &&
+      inMessage.messageType == TYPE_DATA &&
+      inMessage.nodeId == SOUND_NODE_ID) {
+    float    rssiDbm      = radio.getRSSI();   // read these before we send anything
+    uint8_t  lqi          = radio.getLQI();
+    uint16_t counterValue = inMessage.counter;
+    uint16_t dataValue    = inMessage.value;
 
-    if (!firstMessage && inMessage.counter == lastCounter) {
+    if (!firstMessage && counterValue == lastCounter) {
       Serial.print("Duplicate #");
-      Serial.print(inMessage.counter);
+      Serial.print(counterValue);
       Serial.println(" - ACK again, not taken twice");
+      sendPacket(TYPE_ACK, counterValue, 0);
+      if (!lastForwardOk) {
+        lastForwardOk = forwardToBase(counterValue, dataValue);
+      }
     } else {
       receivedCount++;
       checkLostMessages();
       printMessage(rssiDbm, lqi);
+      sendPacket(TYPE_ACK, counterValue, 0);   // tell the sound station we took it
+      lastForwardOk = forwardToBase(counterValue, dataValue);
     }
-    sendAck(inMessage.counter);
   } else if (state == RADIOLIB_ERR_CRC_MISMATCH) {
     crcErrorCount++;
     Serial.println("Packet damaged (CRC error), no ACK sent");
-  } else if (state != RADIOLIB_ERR_NONE) {
-    Serial.print("Read failed, code ");
-    Serial.println(state);
   }
 
   startListening();
