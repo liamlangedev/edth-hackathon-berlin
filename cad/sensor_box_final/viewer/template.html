@@ -66,7 +66,7 @@ ul.leg li{display:flex;align-items:center;gap:8px}ul.leg i{width:14px;height:14p
     </section>
     <section id="sLid"><label for="lid">Deckel öffnen</label><div class="row"><input type="range" id="lid" min="0" max="60" value="0"><output id="lidO">zu</output></div></section>
     <section id="sArm"><label for="arm">Servo-Winkel (0° hält, 60° löst)</label><div class="row"><input type="range" id="arm" min="0" max="60" value="0"><output id="armO">0°</output></div></section>
-    <section id="sDrop"><h2>Abwerfen</h2><div class="drops" id="drops"></div><p class="note" style="margin-top:8px">Jede Box dreht ihren eigenen Servo um 60°, der Splint gleitet aus der Lasche des Rigs, die Box fällt.</p></section>
+    <section id="sDrop"><h2>Abwerfen</h2><div class="drops" id="drops"></div><p class="note" style="margin-top:8px">Jede Box dreht ihren eigenen Servo um 60°, der Splint gibt die Lasche frei, die Box kippt über die zwei Haken und rutscht über die 45°-Rampen ab.</p></section>
     <section><h2>Darstellung</h2>
       <label class="chk"><input type="checkbox" id="xray"> Gehäuse durchsichtig</label>
       <label class="chk"><input type="checkbox" id="rot"> Automatisch drehen</label>
@@ -99,13 +99,16 @@ const T = {}; let mode = 'box', xray = false;
 const mat = (n)=>new THREE.MeshStandardMaterial({color:COL[n]||'#999',roughness:.72,metalness:.05,flatShading:true,transparent:true,opacity:1});
 function inst(n){ const m = new THREE.Mesh(T[n], mat(n)); m.userData.n = n; return m; }
 const SH = G.SHAFT;
+const HA = [0,24,G.ZT-5.2], HB = [21.5,0,G.ZT-5.2];
+const HAX = new THREE.Vector3(HB[0]-HA[0],HB[1]-HA[1],0).normalize();
 function makeBox(){
-  const b = new THREE.Group(), lidG = new THREE.Group(), pivot = new THREE.Group();
+  const outer = new THREE.Group(), tilt = new THREE.Group(), b = new THREE.Group(), lidG = new THREE.Group(), pivot = new THREE.Group();
+  tilt.position.set(...HA); b.position.set(-HA[0],-HA[1],-HA[2]); tilt.add(b); outer.add(tilt);
   ['box_01_unterteil','ref_esp32','ref_cc1101_e07','ref_ky038_big_sound','ref_ky009_led','ref_lipo_1s_1200mAh','ref_wandler','ref_servo_sg90'].forEach(n=>b.add(inst(n)));
   const ant = inst('ref_antenne_draht'); b.add(ant);
   ['box_02_deckel','box_04_schirmbecher','box_05_becher_klappe'].forEach(n=>lidG.add(inst(n))); b.add(lidG);
   const arm = inst('box_03_ausloese_arm'); arm.position.set(-SH[0],-SH[1],0); pivot.add(arm); pivot.position.set(SH[0],SH[1],0); b.add(pivot);
-  b.userData = {lid:lidG, pivot, ang:0, z:0, vz:0, phase:'idle'}; return b;
+  outer.userData = {lid:lidG, pivot, tilt, ang:0, th:0, s:0, z:0, vz:0, phase:'idle', base:[0,0]}; return outer;
 }
 let boxes = [], rigParts = [];
 function clear(){ boxes.concat(rigParts).forEach(o=>world.remove(o)); boxes=[]; rigParts=[]; }
@@ -117,7 +120,7 @@ function build(){
     if (mode==='ausl'){ const r = inst('rig_01_modul_2er'); world.add(r); rigParts.push(r); } }
   if (mode==='rig2'||mode==='rig4'){
     const mods = [new THREE.Group()]; if (mode==='rig4') mods.push(new THREE.Group());
-    mods.forEach((M,i)=>{ M.add(inst('rig_01_modul_2er')); G.BAYS.forEach(p=>{ const b=makeBox(); b.position.set(p[0],p[1],0); M.add(b); boxes.push(b); });
+    mods.forEach((M,i)=>{ M.add(inst('rig_01_modul_2er')); G.BAYS.forEach(p=>{ const b=makeBox(); b.userData.base=[p[0],p[1]]; M.add(b); boxes.push(b); });
       if (i===1){ M.rotation.z = Math.PI; M.position.set(G.XB,G.YM,0); } world.add(M); rigParts.push(M); });
     if (mode==='rig4'){ const br = inst('rig_02_bruecke_4er'); world.add(br); rigParts.push(br); }
   }
@@ -159,9 +162,13 @@ let last = performance.now();
 function tick(now){
   const dt = Math.min(.05,(now-last)/1000); last = now;
   boxes.forEach(b=>{ const u=b.userData;
-    if (u.phase==='arm'){ u.ang = Math.min(60, u.ang + 90*dt); if(u.ang>=60) u.phase='fall'; }
-    if (u.phase==='fall'){ u.vz -= 9810*0.12*dt; u.z += u.vz*dt; if (u.z < -320){ u.z=-320; u.phase='done'; } }
-    u.pivot.rotation.z = THREE.MathUtils.degToRad(u.ang); b.position.z = u.z; });
+    if (u.phase==='arm'){ u.ang = Math.min(60, u.ang + 90*dt); if(u.ang>=60) u.phase='tilt'; }
+    else if (u.phase==='tilt'){ u.th = Math.min(9, u.th + 18*dt); if(u.th>=9) u.phase='slide'; }
+    else if (u.phase==='slide'){ u.s = Math.min(6, u.s + 10*dt); if(u.s>=6) u.phase='fall'; }
+    else if (u.phase==='fall'){ u.vz -= 9810*0.12*dt; u.z += u.vz*dt; if (u.z < -320){ u.z=-320; u.phase='done'; } }
+    u.pivot.rotation.z = THREE.MathUtils.degToRad(u.ang);
+    u.tilt.setRotationFromAxisAngle(HAX, -THREE.MathUtils.degToRad(u.th));
+    b.position.set(u.base[0] + u.s, u.base[1] + u.s, u.z - u.s); });
   ctl.autoRotate = document.getElementById('rot').checked; ctl.update(); R.render(S,cam); requestAnimationFrame(tick);
 }
 document.getElementById('tabs').onclick = e=>{ const m = e.target.closest('button')?.dataset.m; if(m){ mode=m; build(); } };

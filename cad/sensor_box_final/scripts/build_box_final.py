@@ -141,6 +141,16 @@ for x in (15.0, 46.5, 80.0):                                               # Lae
     for y0, y1 in ((-CR_R, 0.05), (W - 0.05, W + CR_R)): CRATE.append(box(x - 1.5, x + 1.5, y0, y1, 0, ZT))
 for y in (22.0, 45.0): CRATE.append(box(L - 0.05, L + CR_R, y - 1.5, y + 1.5, 0, ZT))   # rechte Wand
 feat += CRATE
+# ---- Einhaengeleisten (gegenueber dem Servo-Splint): Keil, oben buendig, Unterseite 45 Grad
+HK_Z0 = ZT - 5.2                                   # Unterkante der Schraege an der Wand (27,6)
+HK_U = 3.0                                         # Ueberstand nach aussen
+HOOKS = [('vorne', 17.0, 26.0), ('links', 16.0, 32.0)]
+def ledge(side, a0, a1):
+    prof = [(-0.05, HK_Z0), (HK_U, HK_Z0 + HK_U), (HK_U, ZT), (-0.05, ZT)]          # (u nach aussen, z)
+    if side == 'vorne': pts = [(x, -u, z) for x in (a0, a1) for (u, z) in prof]
+    else:               pts = [(-u, y, z) for y in (a0, a1) for (u, z) in prof]
+    return hull(pts)
+feat += [ledge(*h) for h in HOOKS]
 base = U([base] + feat)
 cut = []
 ex, ey, el, ew, _ = B['esp32']

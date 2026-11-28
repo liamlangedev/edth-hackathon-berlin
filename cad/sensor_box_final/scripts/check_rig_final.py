@@ -16,9 +16,9 @@ r['2er: Modul vs Boxen (Ziel 0)'] = max(I(mod, b).volume for b in boxes)
 r['2er: Boxen untereinander'] = I(boxes[0], boxes[1]).volume
 r['Arm 0..60 frei an der Lasche'] = max(I(mod, mv(rarm(d), *BAYS[0])).volume for d in range(0, 61, 5))
 r['Box haelt (geschlossen, 1 mm runter > 0)'] = I(mod, mv(closed, *BAYS[0], z=-1)).volume
-r['Box faellt frei (offen, Ziel 0)'] = max(I(mod, mv(opened, *BAYS[0], z=-dz)).volume for dz in np.arange(0, 45.1, 3))
+r['Senkrecht faellt sie NICHT (Haken halten, > 0 gewollt)'] = max(I(mod, mv(opened, *BAYS[0], z=-dz)).volume for dz in np.arange(0, 45.1, 3))
 for i, b in enumerate(BAYS):
-    r[f'Box {i+1} faellt frei (offen, Ziel 0)'] = max(I(mod, mv(opened, *b, z=-dz)).volume for dz in np.arange(0, 45.1, 5))
+    r[f'Box {i+1} senkrecht gehalten (> 0 gewollt; Abwurf: release_sim.py)'] = max(I(mod, mv(opened, *b, z=-dz)).volume for dz in np.arange(0, 45.1, 5))
 modB = rot180(mod); boxesB = [rot180(b) for b in boxes]
 allb = boxes + boxesB
 r['4er: Modul A vs Modul B'] = I(mod, modB).volume

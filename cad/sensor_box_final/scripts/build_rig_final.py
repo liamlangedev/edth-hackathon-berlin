@@ -15,8 +15,8 @@ def ext(poly, z0, z1):
     m = trimesh.util.concatenate(ms) if len(ms) > 1 else ms[0]
     m.apply_translation((0, 0, z0)); return m
 
-GAPY = 9.6                      # Abstand der 2 Boxen im Modul
-GAPX = 13.0                     # Abstand der Boxen zwischen den Modulen (4er)
+GAPY = 14.0                      # Abstand der 2 Boxen im Modul
+GAPX = 16.0                     # Abstand der Boxen zwischen den Modulen (4er)
 PAD = 2.0
 Z_P0 = H + PAD; TP = 3.2; Z_P1 = Z_P0 + TP
 RIB = 6.0
@@ -55,14 +55,28 @@ mod = ext(plate, Z_P0, Z_P1)
 feat = []
 for b in BAYS:
     feat.append(bay_mesh(tab_box(), b))
-    for (px, py) in ((8, 8), (L - 8, 8), (8, W - 8), (L - 8, W - 8)):
+    for (px, py) in ((L - 8, 8), (8, W - 8), (L - 8, W - 8)):                       # vorne links keine Noppe (Kippachse)
         feat.append(cylz(3.0, H + 0.05, Z_P0 + 0.01, cx=b[0] + px, cy=b[1] + py, sec=24))
     for (cx_, cy_, sx, sy) in ((0, 0, -1, -1), (L, 0, 1, -1), (0, W, -1, 1), (L, W, 1, 1)):
         sb = lambda xa, xb, ya, yb: sbox(min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb))
-        g = unary_union([sb(cx_ + sx * CL, cx_ + sx * (CL + GW), cy_ + sy * (CL + GW), cy_ - sy * 14),
-                         sb(cx_ + sx * (CL + GW), cx_ - sx * 14, cy_ + sy * CL, cy_ + sy * (CL + GW))])
+        CLx = 6.0 if sx == 1 else CL; CLy = 6.0 if sy == 1 else CL                    # hinten/rechts Platz zum Abrutschen
+        g = unary_union([sb(cx_ + sx * CLx, cx_ + sx * (CLx + GW), cy_ + sy * (CLy + GW), cy_ - sy * 14),
+                         sb(cx_ + sx * (CLx + GW), cx_ - sx * 14, cy_ + sy * CLy, cy_ + sy * (CLy + GW))])
         gm = ext(bay_poly(g, b), Z_P0 - GD, Z_P0 + 0.01)
         feat.append(gm)
+# ---- Einhaenge-Haken mit 45-Grad-Rampe (gegenueber dem Splint)
+HK_Z0, HK_U = ZT - 5.2, 3.0
+HOOKS = [('vorne', 17.0, 26.0), ('links', 16.0, 32.0)]
+def hook_rig(side, a0, a1):
+    plate = [(HK_U + 0.4, HK_Z0 - 1.6), (HK_U + 2.0, HK_Z0 - 1.6), (HK_U + 2.0, Z_P0 + 0.01), (HK_U + 0.4, Z_P0 + 0.01)]
+    ramp = [(0.6, HK_Z0 - 1.6), (0.6, HK_Z0 + 0.1), (HK_U + 0.45, HK_Z0 + HK_U - 0.05), (HK_U + 0.45, HK_Z0 - 1.6)]   # 0,5 mm unter der 45-Grad-Leiste
+    tr = (lambda u, z, x: (x, -u, z)) if side == 'vorne' else (lambda u, z, y: (-u, y, z))
+    return U([hull([tr(u, z, t) for t in (a0, a1) for (u, z) in prof]) for prof in (plate, ramp)])
+for b in BAYS:
+    for (side, a0, a1) in HOOKS:
+        hk = hook_rig(side, a0, a1); hk.apply_translation((b[0], b[1], 0)); feat.append(hk)
+        pad = box(a0, a1, -6.0, 1.0, Z_P0, Z_P1) if side == 'vorne' else box(-6.0, 1.0, a0, a1, Z_P0, Z_P1)
+        pad.apply_translation((b[0], b[1], 0)); feat.append(pad)
 mod = U([mod] + feat)
 
 # ---------------- Bruecke fuer 4 Boxen (liegt auf beiden Modulen, Stifte in die Innenkanten)

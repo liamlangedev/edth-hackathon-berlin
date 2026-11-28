@@ -50,9 +50,9 @@ boxes = [U([mv(Ld(n), *b) for n in ('box_01_unterteil', 'box_02_deckel', 'box_04
 from lib import U
 mod, br = Ld('rig_01_modul_2er'), Ld('rig_02_bruecke_4er')
 it2 = [(mod, '#185FA5')] + [(b, '#C8C6BD') for b in boxes]
-render('out/final_rig_2er.png', it2, [('2er-Modul, ca. 34 g', (51, 0, 40), (-200, -230)), ('2 Klettgurt-Schlitze', (27.6, 69.8, 40), (-330, -60))],
-       az=-50, el=-28, dist=520, tgt=(52, 70, 20), title='2 Boxen: ein Modul, ca. 280 g gesamt')
+render('out/final_rig_2er.png', it2, [('2er-Modul mit Haken, ca. 36 g', (51, 0, 40), (-200, -230)), ('2 Klettgurt-Schlitze', (27.6, 69.8, 40), (-330, -60))],
+       az=-50, el=-28, dist=520, tgt=(52, 70, 20), title='2 Boxen: ein Modul, ca. 285 g gesamt')
 it4 = [(mod, '#185FA5'), (rot180(mod), '#185FA5'), (br, '#E8742A')] + [(b, '#C8C6BD') for b in boxes] + [(rot180(b), '#C8C6BD') for b in boxes]
 render('out/final_rig_4er.png', it4, [('2 gleiche Module, eins um 180° gedreht', (60, 0, 40), (-260, -200)), ('Brücke mit Stiften + Gurtschlitzen', (108, 70, 43), (120, -250))],
-       az=-50, el=35, dist=700, tgt=(108, 70, 20), title='4 Boxen: 2 Module + Brücke, ca. 570 g gesamt')
+       az=-50, el=35, dist=700, tgt=(108, 70, 20), title='4 Boxen: 2 Module + Brücke, ca. 580 g gesamt')
 print('ok')

@@ -5,11 +5,11 @@ Eine Box-Version für 2 oder 4 Boxen. Gedruckt mit euren schnellen Einstellungen
 | Druckdatei | Inhalt | Zeit / Filament |
 |---|---|---|
 | gcode/Box_final_MK4_06.bgcode | 1 komplette Box (Unterteil, Deckel, Schirmbecher, Klappe, Arm) | 1 h 45 min, 69 g |
-| gcode/Rig_Modul_MK4_06.bgcode | 1 Rig-Modul (für 2 Boxen) | 56 min, 36 g |
-| gcode/Rig_Modul_plus_Bruecke_MK4_06.bgcode | 1 Modul + Brücke | 1 h 12 min, 47 g |
+| gcode/Rig_Modul_MK4_06.bgcode | 1 Rig-Modul (für 2 Boxen) | 1 h 0 min, 39 g |
+| gcode/Rig_Modul_plus_Bruecke_MK4_06.bgcode | 1 Modul + Brücke | 1 h 17 min, 50 g |
 
-**2 Boxen:** 2 × Box + 1 × Modul → ca. 280 g.
-**4 Boxen:** 4 × Box + 1 × Modul + 1 × Modul mit Brücke → ca. 470 g. Das zweite Modul wird um 180° gedreht danebengelegt (Antennenseiten zeigen nach außen), die Brücke kommt obendrauf, ihre 4 Stifte stecken in den Innenkanten beider Module. Klettgurte laufen durch die Schlitze von Brücke und Modulen gemeinsam. 4 Boxen gesamt ca. 570 g.
+**2 Boxen:** 2 × Box + 1 × Modul → ca. 285 g.
+**4 Boxen:** 4 × Box + 1 × Modul + 1 × Modul mit Brücke → ca. 470 g. Das zweite Modul wird um 180° gedreht danebengelegt (Antennenseiten zeigen nach außen), die Brücke kommt obendrauf, ihre 4 Stifte stecken in den Innenkanten beider Module. Klettgurte laufen durch die Schlitze von Brücke und Modulen gemeinsam. 4 Boxen gesamt ca. 580 g.
 
 ## Änderungen nach dem Testdruck
 - **Army-Crate-Gehäuse:** Eckschutz über die volle Höhe (2 mm, schützt auch die Deckelecken), umlaufende Bänder unten und oben, senkrechte Rippen (1,5 mm). Außenmaß 107 × 71 × 34 mm. Rig-Führungen entsprechend weiter.
@@ -31,8 +31,12 @@ Eine Box-Version für 2 oder 4 Boxen. Gedruckt mit euren schnellen Einstellungen
 4. Servo auf AUF (90°), Arm aufstecken.
 5. Schirmbecher von innen in den Deckel, Schirm rein, Klappe drauf, Deckel einrasten.
 
-## Ins Rig einhängen
-Servo auf AUF → Box von unten in die Führungen schieben, bis die Lasche im Deckelschlitz steckt → Servo auf ZU (30°). Auslösen: AUF.
+## Aufhängung: 3 Punkte
+- **2 passive Haken** am Rig (vorne und links, gegenüber dem Servo) greifen unter **2 Einhängeleisten** am Unterteil (Keil, Unterseite 45°). Die Last geht direkt ins Unterteil.
+- **1 aktiver Punkt:** Rig-Lasche + Bogen-Splint (3 × 3 mm) hinten rechts.
+- **Auslösen:** Servo auf AUF → Splint gibt die Lasche frei → Box kippt über die Haken (bis ca. 7°, Servo-Seite sinkt ~9 mm, Lasche ist raus) → rutscht über die 45°-Rampen nach innen-unten ab → fällt frei. Im Modell Schritt für Schritt geprüft (`scripts/release_sim.py`).
+- **Einhängen:** Servo auf AUF → Box schräg halten, vorne-links zuerst unter die Haken → Servo-Seite hochschwenken, bis die Lasche im Deckelschlitz sitzt → Servo auf ZU.
+- Führungen hinten/rechts haben 6 mm Luft (Platz zum Abrutschen), vorne links keine Noppe (Kippachse).
 
 ## Firmware
 `firmware/box_final.ino`: Servo GPIO 13, LED R/G/B an GPIO 25/26/27. Blau = hängt am Rig, Rot = löst aus, grüner Blitz alle 2 s = läuft.
