@@ -53,7 +53,7 @@
       <button type="button" data-tab="uebergabe">Übergabe</button>
     </nav>
 
-    <section class="timeBar" aria-label="Betrachtungszeitpunkt">
+    <section id="timeBar" class="timeBar" aria-label="Betrachtungszeitpunkt">
       <strong>Betrachtungszeitpunkt</strong>
       <button type="button" id="atNow">Jetzt</button>
       <button type="button" id="atEnd" hidden>Laufende</button>
@@ -113,7 +113,10 @@
             </div>
             <div id="mapBgState"></div>
             <div id="map" class="map"></div>
-            <div id="mapLegend" class="legend"></div>
+            <details class="mapLegendDisclosure">
+              <summary>Kartenlegende</summary>
+              <div id="mapLegend" class="legend"></div>
+            </details>
             <div id="mapPickState" class="banner info" hidden></div>
             <div id="linkDetail"></div>
             <h3>Gemeldete Verbindungen</h3>

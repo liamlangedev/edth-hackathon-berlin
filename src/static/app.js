@@ -92,7 +92,7 @@
   const W = { items: [], editing: null, history: {}, loaded: false };
   const D = { runs: [], current: null, busy: false };
   const H = { markdown: "", runId: null, createdMs: 0 };
-  const M = { items: [], loaded: false, error: "" };
+  const M = { items: [], selectedId: null, loaded: false, loading: false, error: "" };
   const cap = { state: "idle", port: null, reader: null, session: null, client: null, stats: null, aliveTimer: null, note: "", userStop: false, endReason: null, runName: "" };
   let map = null;
   let pollSeq = 0;
@@ -1630,16 +1630,20 @@
   const MV = () => window.MeshMeasurement;
 
   async function loadMeasurements() {
+    if (M.loading) return;
+    M.loading = true;
     try {
       const data = await api("/api/measurements?limit=10", { timeout: 8000 });
       M.items = data.measurements || [];
+      if (!M.items.some((item) => item.id === M.selectedId)) M.selectedId = null;
       M.error = "";
-      M.loaded = true;
     } catch (error) {
       M.error = error.message;
+    } finally {
       M.loaded = true;
+      M.loading = false;
+      if (S.tab === "messung") renderMeasurement();
     }
-    if (S.tab === "messung") renderMeasurement();
   }
 
   function measurementTable(payload) {
@@ -1655,7 +1659,8 @@
         <td>${h(c.confirmed)}</td>
         <td>${h(s.stored)}</td>
         <td>${h(s.missingIds)}</td>
-        <td>${h(MV().pct(c.hitRatePct))} %</td>
+        <td>${h(MV().ms(c.deadlineMs ?? payload.parameters?.deadlineMs))}</td>
+        <td>${known(c.hitRatePct) ? `${h(MV().pct(c.hitRatePct))} %` : "unbekannt"}</td>
         <td>${h(MV().ms(c.startDelayMs && c.startDelayMs.p95))}</td>
         <td>${h(MV().ms(c.ackMs && c.ackMs.p95))}</td>
         <td>${h(MV().ms(c.sojournMs && c.sojournMs.p95))}</td>
@@ -1664,7 +1669,7 @@
     });
     return `<div class="tableWrap"><table>
       <thead><tr><th>Profil</th><th>Wdh.</th><th>Muster</th><th>angeboten</th><th>bestätigt</th>
-      <th>gespeichert</th><th>fehlend</th><th>Fristquote</th><th>Start p95 ms</th><th>ACK p95 ms</th>
+      <th>gespeichert</th><th>fehlend</th><th>Frist (ms)</th><th>Fristquote</th><th>Start p95 ms</th><th>ACK p95 ms</th>
       <th>Sollzeit p95 ms</th><th>Urteil</th></tr></thead>
       <tbody>${rows.join("")}</tbody></table></div>`;
   }
@@ -1700,10 +1705,11 @@
     return parts.join("");
   }
 
-  function renderMeasurement() {
+  function renderMeasurement(force = false) {
     const target = $("measurement");
     if (!target) return;
-    if (M.error) return patch(target, `<section class="panel"><h2>Messung</h2><p class="warnText">${h(M.error)}</p></section>`);
+    const warning = M.error ? `<p class="warnText" role="status">Aktualisierung fehlgeschlagen: ${h(M.error)}</p>` : "";
+    if (M.error && !M.items.length) return patch(target, `<section class="panel"><h2>Messung</h2>${warning}</section>`);
     if (!M.loaded) return patch(target, '<p class="empty">Lade Messungen …</p>');
     if (!M.items.length) {
       return patch(target, `<section class="panel">
@@ -1715,27 +1721,41 @@
         Das ist Softwarelast am Laptop, kein Funk-, Sensor- oder Hardwarenachweis.</p>
       </section>`);
     }
-    const item = M.items[0];
+    const item = M.items.find((candidate) => candidate.id === M.selectedId) || M.items[0];
     const payload = item.measurement || {};
+    const history = M.items.length > 1 ? `<div class="measurementHistory">
+      <label for="measurementSelect">Messreihe</label>
+      <select id="measurementSelect" data-fk="measurement-select">
+        <option value=""${M.selectedId === null ? " selected" : ""}>Neueste Messung automatisch anzeigen</option>
+        ${M.items.map((entry) => {
+          const count = entry.measurement.runs.length;
+          return `<option value="${h(entry.id)}"${M.selectedId === entry.id ? " selected" : ""}>#${h(entry.id)} · ${h(clock(entry.createdAt))} · ${h(count)} ${count === 1 ? "Lauf" : "Läufe"}</option>`;
+        }).join("")}
+      </select>
+    </div>` : "";
+    const simulations = simulationBlocks(payload);
     const block = MV().summarize(payload);
     const device = payload.device || {};
     const parameters = payload.parameters || {};
+    const withUnit = (value, unit, format = MV().ms) => known(value) ? `${format(value)} ${unit}` : "unbekannt";
     const ages = block.channels
-      ? `<div class="figure"><strong>${h(MV().ms(block.ageP95))} s</strong><span>Datenalter p95 der angezeigten Kanäle</span></div>`
+      ? `<div class="figure"><strong>${h(withUnit(block.ageP95, "s"))}</strong><span>Höchstes Datenalter-p95 über die Läufe</span></div>`
       : "";
     const html = `
       <section class="panel">
         <div class="panelHead"><h2>Messung #${h(item.id)}</h2><span class="badge seen">SYNTHETISCH</span></div>
+        ${history}
+        ${warning}
         <p class="muted">${h(payload.label || item.label || "")} · ${h(MV().issuedAgo(item.createdAt, (S.summary ? S.summary.serverTime + (Date.now() - S.fetchedMs) / 1000 : Date.now() / 1000) * 1000))}
           · Commit <code>${h(payload.commit || "unbekannt")}</code></p>
         <p class="warnText">Softwarelast auf Loopback. Kein Funk, kein Sensor, keine Reichweite und keine Anzeigelatenz gemessen.</p>
         <div class="resultGrid">
-          <div class="figure"><strong>${h(MV().pct(block.minHitRatePct))} %</strong><span>schlechtester Lauf in der Frist (${h(MV().ms(block.deadlineMs))} ms)</span></div>
+          <div class="figure"><strong>${h(withUnit(block.minHitRatePct, "%", MV().pct))}</strong><span>Niedrigste Fristquote je Lauf</span></div>
           <div class="figure"><strong class="nowrap">${h(MV().count(block.stored))} / ${h(MV().count(block.offered))}</strong><span>gespeichert / angeboten</span></div>
           <div class="figure"><strong>${h(block.missingIds)}</strong><span>fehlende IDs nach dem Nachlauf</span></div>
-          <div class="figure"><strong>${h(MV().ms(block.maxStartShownP95))} ms</strong><span>Startverzug p95 (worst case)</span></div>
-          <div class="figure"><strong>${h(MV().ms(block.maxAckP95))} ms</strong><span>HTTP-Bestätigung p95</span></div>
-          <div class="figure"><strong>${h(MV().ms(block.maxSojournP95))} ms</strong><span>Sollzeit bis Bestätigung p95</span></div>
+          <div class="figure"><strong>${h(withUnit(block.maxStartShownP95, "ms"))}</strong><span>Startverzug: höchstes p95</span></div>
+          <div class="figure"><strong>${h(withUnit(block.maxAckP95, "ms"))}</strong><span>HTTP-Bestätigung: höchstes p95</span></div>
+          <div class="figure"><strong>${h(withUnit(block.maxSojournP95, "ms"))}</strong><span>Sollzeit bis Bestätigung: höchstes p95</span></div>
           ${ages}
         </div>
         <dl class="kv">
@@ -1750,13 +1770,8 @@
         <h2>Läufe</h2>
         ${measurementTable(payload)}
       </section>
-      ${simulationBlocks(payload) ? `<section class="panel">${simulationBlocks(payload)}</section>` : ""}
-      ${M.items.length > 1 ? `<section class="panel"><h2>Frühere Messungen</h2>
-        <div class="tableWrap"><table><thead><tr><th>#</th><th>Zeit</th><th>Bezeichnung</th><th>Läufe</th></tr></thead><tbody>
-        ${M.items.slice(1).map((old) => `<tr><td>${h(old.id)}</td><td>${h(clock(old.createdAt))}</td>
-          <td>${h(old.label)}</td><td>${h((old.measurement && old.measurement.runs || []).length)}</td></tr>`).join("")}
-        </tbody></table></div></section>` : ""}`;
-    patch(target, html);
+      ${simulations ? `<section class="panel">${simulations}</section>` : ""}`;
+    patch(target, html, force);
   }
 
   // ------------------------------------------------------------------ handover
@@ -1948,6 +1963,7 @@
   function showTab(name, keepHash) {
     if (!TABS.includes(name)) name = "uebersicht";
     S.tab = name;
+    $("timeBar").hidden = name === "messung";
     for (const id of TABS) $(`tab-${id}`).hidden = id !== name;
     document.querySelectorAll("#tabs [data-tab]").forEach((button) => {
       const on = button.dataset.tab === name;
@@ -1970,7 +1986,7 @@
       loadWork();
     }
     if (S.tab === "uebergabe" && H.runId !== S.runId) loadHandover();
-    if (S.tab === "messung" && !M.loaded) loadMeasurements();
+    if (S.tab === "messung") loadMeasurements();
     if (S.tab === "karte" && map) map.render();
   }
 
@@ -2291,6 +2307,13 @@
       },
       true,
     );
+
+    // measurement history
+    $("measurement").addEventListener("change", (event) => {
+      if (event.target.id !== "measurementSelect") return;
+      M.selectedId = event.target.value ? Number(event.target.value) : null;
+      renderMeasurement(true);
+    });
 
     // handover
     $("handoverReload").addEventListener("click", loadHandover);

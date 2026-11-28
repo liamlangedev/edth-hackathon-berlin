@@ -1029,6 +1029,16 @@ ul.plain li:last-child {
   font-weight: 700;
   letter-spacing: 0.03em;
 }
+.mapLegendDisclosure {
+  margin: 8px 0;
+}
+.mapLegendDisclosure > summary {
+  width: fit-content;
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: 0.87rem;
+  font-weight: 650;
+}
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -1385,6 +1395,17 @@ dialog::backdrop {
   }
 }
 
+.measurementHistory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 8px 0;
+}
+.measurementHistory select {
+  min-width: 0;
+  max-width: 100%;
+}
 pre.cmd {
   background: #eef2f5;
   border-left: 3px solid var(--teal);
