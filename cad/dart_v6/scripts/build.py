@@ -1,0 +1,201 @@
+"""DART v6 - kompletter Neuaufbau.
+Koordinaten: Z = Rumpfachse, Nasenspitze bei Z=0, Heck/Ballon oben. Fallrichtung = -Z (Nase voraus).
+Alle Maße in mm."""
+import math, json, numpy as np, trimesh
+from shapely.geometry import Point, Polygon, LineString, box as sbox
+from shapely.ops import unary_union
+from shapely import affinity
+from lib import *
+
+R, RI = 28.0, 26.0          # Rumpf Ø56, Wand 2
+SPO, SPI, SPL = 25.8, 23.8, 15.0   # Steckzapfen (0,2 mm Spiel radial)
+LATCH_ANG = (30, 150, 270)
+OUT = 'out/'
+
+# ---------------------------------------------------------------- Rastverbindung
+def spigot(zj):
+    tip = zj + SPL
+    ring = tube(SPI, SPO, zj - 0.5, tip)
+    slots, bumps = [], []
+    for a in LATCH_ANG:
+        for c in (-3.6, 3.6):
+            slots.append(rotz(box(22.8, 26.8, c - 0.6, c + 0.6, zj + 4, tip + 1), a))
+        pts = []
+        for y in (-2.5, 2.5):
+            pts += [(25.6, y, tip - 4.5), (26.6, y, tip - 4.5), (26.6, y, tip - 3.5), (25.6, y, tip - 0.8)]
+        bumps.append(rotz(hull(pts), a))
+    return ring, slots, bumps
+
+def windows(tip):
+    return [rotz(box(25.5, 28.6, -3.5, 3.5, tip - 4.9, tip - 1.8), a) for a in LATCH_ANG]
+
+def add_spigot(part, zj):
+    ring, slots, bumps = spigot(zj)
+    part = U([part, ring]); part = D(part, slots); return U([part] + bumps)
+
+# ---------------------------------------------------------------- SG90 (Referenz, nicht drucken)
+def sg90(x0, yc, zs):
+    b = box(x0, x0 + 22.7, yc - 6.1, yc + 6.1, zs - 16.8, zs + 6)
+    t = box(x0 + 15.9, x0 + 18.4, yc - 6.1, yc + 6.1, zs - 21.5, zs + 10.7)
+    boss = cylx(5.9, x0 + 22.6, x0 + 26.7, cy=yc, cz=zs)
+    sp = cylx(2.4, x0 + 26.6, x0 + 30.0, cy=yc, cz=zs)
+    return U([b, t, boss, sp])
+
+def spline_cutter(yc, zs, x0, x1):
+    return plate_yz(affinity.translate(spline_poly(), yc, zs), x0, x1 - x0)
+
+def pocket(x0, yc, zs, rails, clip, big_seat=False):
+    """statische Halterung im Heck (lokal: Welle zeigt +X)."""
+    feats = []
+    zlo, zhi = zs - 21.5, zs + 10.7
+    for (ya, yb, xa, xb) in rails:
+        feats.append(box(xa, xb, ya, yb, zlo, zhi))
+    for (za, zb) in ((zlo, zs - 17.0), (zs + 6.2, zhi)):
+        feats.append(box(x0 + 18.5, 25.5, yc - 6.1, yc + 6.1, za, zb))   # Anschlag fuer Laschen
+    extra = []
+    if clip:
+        feats.append(box(x0 - 2.5, x0, yc - 6.1, yc + 6.1, zs + 6.3, zs + 8.3))  # oberer Stopp fuer Keil
+        extra.append(box(x0 - 2.5, x0 - 0.02, yc - 6.1, yc + 6.1, zs - 16.8, zs + 6.0))  # Sicherungskeil
+    hole = cylx(7.0, 20, 31, cy=yc, cz=zs)
+    if big_seat: hole = U([hole, cylx(10.8, 27.3, 31, cy=yc, cz=zs)])
+    return feats, hole, extra
+
+SERVOS = {
+    # name: (phi, yc, x0, zs, rails, clip)
+    'X': (0,   -6.1, 0.0, 291.0, [(-13.55, -12.35, -2.5, 25.5), (0.15, 1.35, -2.5, 0.0), (0.15, 1.35, 13.8, 25.5)], True),
+    'Y': (90,  -6.1, 0.2, 291.0, [(-13.55, -12.35, 0.2, 25.5), (0.15, 1.35, 0.2, 25.5)], False),
+    'R': (225,  0.0, 0.5, 262.0, [(-7.45, -6.25, -2.0, 25.5), (6.25, 7.45, -2.0, 25.5)], True),
+}
+
+parts, refs = {}, {}
+
+# ---------------------------------------------------------------- 1 Nase mit Ballastkammer und Stange
+L_N = 60.0
+rho = (R**2 + L_N**2) / (2 * R)
+def r_og(z): return math.sqrt(max(rho**2 - (L_N - z)**2, 0)) + R - rho
+zs_ = np.linspace(0, L_N, 41)
+outer = [(0.0, 0.0)] + [(r_og(z), z) for z in zs_[1:]] + [(R, 75.0), (0.0, 75.0), (0.0, 0.0)]
+nose = trimesh.creation.revolve(np.array(outer), sections=128)
+cav = [(0.0, 15.0)] + [(max(r_og(z) - 2.5, 0.5), z) for z in np.linspace(15, 60, 31)] + \
+      [(25.5, 68.0), (SPI, 70.0), (SPI, 76.0), (0.0, 76.0), (0.0, 15.0)]
+nose = D(nose, [trimesh.creation.revolve(np.array(cav), sections=128)])
+stake = cylz(4.0, -65, 4)
+tip = trimesh.creation.cone(radius=4.0, height=15, sections=48)
+tip.apply_transform(RM(math.pi, [1, 0, 0])); tip.apply_translation((0, 0, -65))
+nose = U([nose, stake, tip])
+nose = D(nose, [cylz(1.65, -60, 17)])                      # Bohrung fuer optionalen Stahlstift Ø3
+nose = add_spigot(nose, 75.0)
+parts['01_nase_mit_stange'] = nose
+
+# ---------------------------------------------------------------- 2 Elektronik-Bucht
+bay = tube(RI, R, 75, 200)
+bay = U([bay, tube(SPI, RI + 0.5, 195, 200)])                 # Schulter fuer Zapfen = oberer Schlitten-Anschlag
+rails = []
+for s in (-1, 1):
+    for (xa, xb) in ((-10.5, -9.1), (-6.9, -5.5)):
+        rails.append(box(xa, xb, min(s * 22.6, s * 26.8), max(s * 22.6, s * 26.8), 92, 194.5))
+bay = U([bay, I(U(rails), cylz(26.8, 90, 196))])
+bay = D(bay, windows(90.0) + [box(-9, 3, 23, 29, 93, 107)])  # Rastfenster unten + USB-C-Schlitz
+bay = add_spigot(bay, 200.0)
+parts['02_elektronik_bucht'] = bay
+
+# ---------------------------------------------------------------- 3 Elektronik-Schlitten
+sled = box(-9, -7, -23.4, 23.4, 90.3, 194.2)
+sled = D(sled, [box(-10, -6, -10, 10, 176, 186), box(-10, -6, -6, 6, 127, 134)])  # Kabeldurchfuehrungen
+f = []
+for s in (-1, 1):                                             # ESP32-DevKit 55x28, Bauteile zur Platte
+    f += [box(-7, -3, min(s*13, s*14.5), max(s*13, s*14.5), 104, 161),
+          box(-7, -0.3, min(s*14.3, s*15.5), max(s*14.3, s*15.5), 104, 161),
+          box(-1.3, -0.3, min(s*13.3, s*15.5), max(s*13.3, s*15.5), 104, 161),
+          box(-7, -0.3, min(s*12.5, s*15.5), max(s*12.5, s*15.5), 101, 104)]
+    f += [box(-11, -9, min(s*7.3, s*8.6), max(s*7.3, s*8.6), 138, 170),           # CC1101 30x17
+          box(-13.6, -9, min(s*8.7, s*9.7), max(s*8.7, s*9.7), 138, 170),
+          box(-13.6, -12.6, min(s*7.5, s*9.7), max(s*7.5, s*9.7), 138, 170),
+          box(-13.6, -9, min(s*7.3, s*9.7), max(s*7.3, s*9.7), 136, 138)]
+sector = Point(0, 0).buffer(9.6, 64).difference(Point(0, 0).buffer(8.15, 64)).intersection(
+    Polygon([(0, 0)] + [(30 * math.cos(math.radians(a)), 30 * math.sin(math.radians(a))) for a in range(-125, 126, 5)]))
+for z0 in (96, 116):                                         # Klemmen fuer Elko Ø16x32
+    c = trimesh.creation.extrude_polygon(sector, 4); c.apply_translation((-17.3, 0, z0)); f.append(c)
+sled = U([sled] + f)
+parts['03_elektronik_schlitten'] = sled
+
+# ---------------------------------------------------------------- 4 Heck mit Finnen, Servotaschen, Kern
+tail = tube(RI, R, 200, 305)
+tail = U([tail, tube(SPI, RI + 0.5, 300, 305), tube(SPI, SPO, 300, 320), cylz(SPO, 318, 320)])
+FIN_TIP = 83.0
+fin_poly = Polygon([(25.5, 221), (FIN_TIP, 266), (FIN_TIP, 301), (60.5, 301), (60.5, 280), (25.5, 280)])
+fin = plate_xz(fin_poly, -7.3, 2.4)
+tail = U([tail] + [rotz(fin, a) for a in (0, 90, 180, 270)])
+feats_all, holes, clips = [], [], {}
+for n, (phi, yc, x0, zs, rl, clip) in SERVOS.items():
+    feats, hole, extra = pocket(x0, yc, zs, rl, clip, big_seat=(n == 'R'))
+    feats_all += [rotz(m, phi) for m in feats]
+    holes.append(rotz(hole, phi))
+    refs[f'ref_servo_{n}'] = rotz(sg90(x0, yc, zs), phi)
+    if extra: clips[n] = rotz(extra[0], phi)
+tail = U([tail, I(U(feats_all), cylz(26.8, 230, 305))])
+tail = D(tail, holes + windows(215.0) + [cylz(2.5, 316, 330)])
+seat = tube(10, 11.5, 320, 322)
+eye = D(box(13, 19, -2.5, 2.5, 320, 326), [box(14.5, 17.5, -3, 3, 319, 323.5)])
+tail = U([tail, seat, rotz(eye, 45)])
+parts['04_heck_finnen_kern'] = tail
+parts['05_sicherungskeil_klappenservo'] = clips['X']
+parts['06_sicherungskeil_ausloeseservo'] = clips['R']
+
+# ---------------------------------------------------------------- 7 Steuerklappe (2x drucken)
+def flap(yc, zs):
+    hub = cylx(5.0, 27.3, 31.3, cy=yc, cz=zs)
+    pl = box(29.5, 59.5, yc - 1.25, yc + 1.25, zs - 10, zs + 10)
+    return D(U([hub, pl]), [spline_cutter(yc, zs, 27.0, 30.4)])
+fx = flap(-6.1, 291.0)
+parts['07_steuerklappe'] = fx
+refs['asm_klappe_Y'] = rotz(fx, 90)
+
+# ---------------------------------------------------------------- 8 Ausloese-Scheibe (auf Servo R)
+zr = 262.0
+disc = D(cylx(10, 27.8, 31.8, cz=zr), [spline_cutter(0, zr, 27.5, 30.8)])
+disc = U([disc, cylx(2.0, 31.6, 37.3, cz=zr + 7), cylx(3.25, 37.3, 38.8, cz=zr + 7)])
+parts['08_ausloese_scheibe'] = rotz(disc, 225)
+
+# ---------------------------------------------------------------- J-Schlitze (Ballon 0->60 Grad, Schirm 0->120 Grad)
+def jslot(theta_end):
+    arc = LineString([(7 * math.sin(math.radians(t)), zr + 7 * math.cos(math.radians(t)))
+                      for t in np.linspace(-6, theta_end, 40)])
+    ye, ze = 7 * math.sin(math.radians(theta_end)), zr + 7 * math.cos(math.radians(theta_end))
+    exitl = LineString([(ye, ze), (ye, 240)])
+    return unary_union([arc.buffer(2.25, 16), exitl.buffer(2.25, 16)])
+
+# ---------------------------------------------------------------- 9 Schirmhaube mit Lasche
+HT = 358.0
+hood = U([tube(RI, 27.6, 305.0, HT), cylz(27.6, HT - 1.6, HT)])
+hood = D(hood, [cylz(2.0, HT - 3, HT + 2)])
+fair = D(box(10, 18, -3, 3, HT, HT + 6), [box(12, 16, -4, 4, HT - 0.5, HT + 3.5)])
+tongue_h = plate_yz(sbox(-6, 248, 12, 309).difference(jslot(120)), 32.0, 2.0)
+bridge = hull([(x, y, z) for y in (-6, 12) for (x, z) in ((26.4, 305), (26.4, 320), (34, 305), (34, 309))])
+hood = U([hood, rotz(U([fair, tongue_h, bridge]), 225)])
+parts['09_schirmhaube'] = hood
+
+# ---------------------------------------------------------------- 10 Ballon-Kupplung
+bt = sbox(-6, 248, 12, 322).difference(jslot(60)).difference(Point(3, 316.5).buffer(2.5, 24))
+parts['10_ballon_kupplung'] = rotz(plate_yz(bt, 34.5, 2.0), 225)
+
+# ---------------------------------------------------------------- Referenzteile (nicht drucken)
+refs['ref_esp32'] = U([box(-3, -1.4, -14, 14, 106, 161), box(-6.2, -3, -9, 9, 136, 161),
+                       box(-6.2, -3, -4.5, 4.5, 104.5, 112),
+                       box(-1.4, 7, -12.7, -10.2, 108, 159), box(-1.4, 7, 10.2, 12.7, 108, 159)])
+refs['ref_cc1101_433mhz'] = U([box(-12.6, -11, -8.5, 8.5, 140, 170), box(-14.6, -12.6, -5, 5, 148, 160),
+                              box(-12.6, -10.2, -5, 5, 135, 140), cylz(3.2, 170, 182, cx=-15, cy=0)])
+refs['ref_elko_4700uF'] = cylz(8.0, 92, 124, cx=-17.3, cy=0)
+refs['ref_fallschirm_paket'] = cylz(21, 327, 355)
+refs['ref_auswurffeder'] = tube(8.5, 10.0, 322, 345)
+refs['ref_antenne_17cm'] = cylz(0.7, 300, 531)
+refs['ref_ballast'] = trimesh.creation.revolve(np.array(
+    [(0, 16)] + [(max(r_og(z) - 2.6, 0.5), z) for z in np.linspace(16, 45, 20)] + [(0, 45), (0, 16)]), sections=64)
+
+for k, m in list(parts.items()) + list(refs.items()):
+    m.export(OUT + k + '.stl')
+json.dump({'parts': list(parts), 'refs': list(refs)}, open(OUT + 'index.json', 'w'))
+for k, m in parts.items():
+    b = m.bounds
+    print(f'{k:34s} watertight={m.is_watertight} V={m.volume/1000:6.1f} cm3  '
+          f'Groesse {b[1][0]-b[0][0]:5.1f} x {b[1][1]-b[0][1]:5.1f} x {b[1][2]-b[0][2]:5.1f}')
