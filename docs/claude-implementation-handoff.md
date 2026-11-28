@@ -48,6 +48,17 @@ Beim erneuten Bestandsabgleich wurde [hardware/cc1101-433mhz bei c8d4a03](https:
 
 ## Architekturentscheidungen für diesen Auftrag
 
+### Modulare Sensorplattform
+
+Die Nutzerklärung nennt „Big Sound“ und ein Flammenmodul als erste Kandidaten aus dem vorhandenen Kit. Genaue Typen und Ausgänge sind offen. Der [gemeinsame Sensorauftrag](hardware-software-handoff.md#gemeinsamer-auftrag-für-modulare-sensoren) beschreibt die gemeinsame Arbeit mit dem Embedded-Verantwortlichen. Phase 1 berücksichtigt Modulinstanzen und Messkanäle. Phase 3 setzt die Beschreibungen, Wertearten und Statusangaben um.
+
+- [ ] Versionierte Fähigkeitsbeschreibungen mit Station, Modulinstanz, Messkanal, Datentyp, belegter Einheit und Herkunft speichern.
+- [ ] Eine generische Ansicht aus dem Profil erzeugen. Ein zweites unterstütztes Modul erhält seine Standarddarstellung aus derselben Schnittstelle.
+- [ ] Fehler, nicht angeschlossen, unbekannt, boolescher Schwellwert und gültiger numerischer Nullwert eindeutig behandeln.
+- [ ] Neue Nachrichtentypen und Wertearten in API und Parser einführen und vorhandene numerische Ereignisse weiterhin lesbar halten.
+- [ ] Einen vorläufigen Fähigkeitsimport dem verwendeten Firmware-/Profilstand zuordnen. Eine später übertragene Beschreibung liefert denselben fachlichen Zustand.
+- [ ] Erfolgsanforderungen an erwartete Modulinstanz und Messgröße binden. Ungeklärte Einheit und fehlende Beschreibung bleiben im Ergebnis sichtbar.
+
 Die vorhandene Python-/SQLite-Anwendung bleibt der Einstieg. Erweiterungen werden entlang der beschriebenen Datenverantwortung vorgenommen. Eine lokale Kartenbibliothek kann sinnvoll sein, ihre Dateien müssen für den vereinbarten Offlinebetrieb verfügbar sein. Eine Entscheidung für Framework, Cloudbetrieb oder ein neues Datenbanksystem braucht einen konkreten Befund, den der vorhandene Aufbau nicht lösen kann.
 
 Die Ereignishistorie ist die Grundlage. Dauerhafte Stations- und Kanalzustände werden im Server daraus abgeleitet. Journalpagination begrenzt die angezeigten Rohereignisse. Das Schließen eines Journalfensters verändert keinen bekannten Stationsbestand. Ein späterer Neuaufbau derselben Zusammenfassung muss aus den gespeicherten Daten und der dokumentierten Regelversion möglich sein.

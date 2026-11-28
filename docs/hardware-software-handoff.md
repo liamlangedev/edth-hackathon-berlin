@@ -91,6 +91,31 @@ Die folgenden Aufgaben sind ein vorgeschlagener Arbeitsumfang aus der Nutzeranfo
 
 ## Aufteilung der Arbeit
 
+### Gemeinsamer Auftrag für modulare Sensoren
+
+Der Nutzer möchte eine offene Sensorplattform. Erste Kandidaten aus seinem Kit heißen „Big Sound“ und Flammenmodul. Genaue Typen und verfügbare Ausgänge sind offen. CO₂-Messung ist als Wunsch genannt, ein passendes vorhandenes Gerät ist unbestätigt.
+
+**Embedded-Verantwortlicher:** Unterstützte Module über gemeinsame Treiberfunktionen initialisieren, lesen und mit Status ausgeben. Ein weiteres unterstütztes Modul ergänzt einen Treiber und ein Profil. Die konkrete Anschlusstechnik hängt vom Modul ab. Automatische Erkennung oder Wechsel während des Betriebs benötigt einen eigenen Nachweis.
+
+- [ ] Aufdruck und tatsächlich verfügbare Ausgänge der beiden vorhandenen Module am Aufbau feststellen. Für jeden Ausgang Messgröße, Rohwert oder belegte Einheit und Bedeutung eines Schwellwerts dokumentieren.
+- [ ] Modulinstanz innerhalb einer Station eindeutig kennzeichnen. Zwei gleiche Module bleiben unterscheidbar. Pro Kanal Namen, Typ, Einheit, Profilversion und unterstützte Statusangaben beschreiben.
+- [ ] Konfigurierte Fähigkeiten und aktuell bestätigten Geräte-/Lesestatus melden. Fehler, abgesteckt, unbekannt und gültiger Nullwert erhalten unterschiedliche Bedeutung.
+- [ ] Mit dem Softwareteil vereinbaren, wie Beschreibung und Revision am Empfänger und in der Plattform bekannt werden. Ein anfänglicher Dateiimport kann diese Beschreibung liefern, wenn er Firmwarestand und Modulkonfiguration eindeutig zugeordnet ist.
+- [ ] Aufnahme des zweiten Moduls vorführen und beim ersten Modul Messwert- und Quellenzuordnung erhalten.
+
+**Claude im Softwareteil:** Beschreibungen der Modulinstanzen speichern und daraus eine generische Ansicht mit Wert, Bedeutung, Quelle, Status und Zeit erzeugen.
+
+- [ ] Den gemeinsamen Vertrag ausdrücklich versionieren und den aktuellen Parser/Validator kompatibel erweitern. Aktuell sind bei `schemaVersion: 1` nur `raw`, `heartbeat` und `telemetry` zulässig. Eine Fähigkeitsnachricht braucht eine entsprechende Implementierung.
+- [ ] Numerische Rohwerte, Werte mit belegter physikalischer Einheit und boolesche Schwellwertmeldungen unterstützen. Der aktuelle Messwertvalidator nimmt nur Zahlen mit einer nichtleeren Einheit an. Neue Wertearten und der Umgang mit alten Ereignissen sind im Vertrag festzulegen.
+- [ ] Messkanäle anhand von Station, Modulinstanz und Kanal führen. Profilrevision und Änderungen von Einheit oder Bedeutung bleiben in Historie und Replay erhalten.
+- [ ] Unbekannte Profile samt Originaldaten anzeigen. Die Plattform zeigt fehlende Metadaten und hält die Zuordnung bis zur Klärung offen.
+- [ ] Erwartete Fähigkeit, aktuelle Verbindung zum Modul, Lesefehler und Alter der letzten Messung unterscheiden. Eine neu gemeldete Fähigkeit erhält erst mit einem gültigen Datensatz einen Messwert.
+- [ ] Beschreibungen am Empfänger und in der Plattform nachvollziehbar machen. Eine vollständige Verteilung aller Sensormetadaten an weitere Stationen hängt davon ab, ob dort eine konkrete Anwendung diese Informationen braucht.
+
+**Abnahme:** Im zivilen Tischversuch liefert eine Station die geprüften Ausgänge des ersten Moduls. Nach Ergänzung des zweiten unterstützten Moduls zeigt die Plattform beide aus ihren Profilen. Ein Lesefehler erzeugt den entsprechenden Status. Gültiger Nullwert und boolescher Schwellwert bleiben korrekt. Ein unbekanntes Profil erzeugt keine erfundene Einheit. Export und Replay behalten Beschreibungsversion, Messwerte und Status bei.
+
+„Big Sound“ ist zunächst eine Produktaufschrift. Das Profil bezeichnet die tatsächlich gelesene Größe. Beim Flammenmodul gilt dieselbe Zuordnung zum realen Ausgang. Angaben in Dezibel, CO₂-Konzentration oder ein behauptetes Brandereignis brauchen jeweils eine geeignete, belegte Messgrundlage.
+
 | Teil | Verantwortung | Übergabe |
 |---|---|---|
 | Board, Funk und Sensoranschluss | Hardware/Firmware | Laufender Aufbau und bestätigte Konfiguration |

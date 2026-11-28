@@ -16,6 +16,8 @@
 
 ## Aktiver Software-TODO und Realitätscheck
 
+**Ergänzung zur modularen Plattform:** [Gemeinsamer Sensorauftrag für Embedded und Software](hardware-software-handoff.md#gemeinsamer-auftrag-für-modulare-sensoren). Erste genannte Kitmodule sind „Big Sound“ und ein Flammenmodul. Ziel sind versionierte Fähigkeitsbeschreibungen, eindeutige Modulinstanzen und generische Sensoransichten. Die exakten Modulvarianten und Ausgänge müssen am vorhandenen Kit festgestellt werden.
+
 Stand 28. November 2026, geprüft gegen `678462c`. Für die Softwareplanung beginnt die Arbeit hier. Die Meilensteine F0–F7 weiter unten beschreiben den ursprünglichen Entwurf. Das [Systemreview](platform-review.md) dokumentiert elf Befunde im Code. Die folgenden Aufgaben verbinden die Befunde mit der Frage, ob ein Betreiber überhaupt einen Grund hat, dieses System zu wählen.
 
 ### Produkturteil für das Mentorengespräch
