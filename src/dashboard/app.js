@@ -1,8 +1,9 @@
 // Wiring: data source -> unit store -> alarms / panel / map / log. Deploy, AO and interop live here.
 import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI, IMAGERY, COVERAGE as CV, JAMMERS, FEED } from './config.js';
 import { toLocal, toGeo, gridRef, mgrs, parseMgrs, inSector } from './geo.js';
-import { meshLinks, coverage, linkBetween, routes, aoGrid, healthyCoverage, lostCells } from './model.js';
+import { meshLinks, coverage, linkBetween, routes, aoGrid, healthyCoverage, lostCells, inPolygon } from './model.js';
 import { createMap } from './map.js';
+import * as geom from './aogeom.js';
 import { snapshot, toCoT, toCoTEvents, toCoTFile, toGeoJSON, toKML } from './export.js';
 import { SimSource } from './sim.js';
 import { SerialSource } from './serial.js';
@@ -25,6 +26,7 @@ const st = {
   grid: aoGrid([], CV.defaultCell),
   base: null,              // coverage baseline { pct, cls, manual } for the current AO and cell size
   aoDraw: null,            // SET AO tool: { pts, hover }
+  aoEdit: null,            // EDIT AO tool: { pts, orig, sel, undo, redo, drag, invalid }
   deploy: null,            // { unitId, hover, pt, cov, route, armed }
   orders: new Map(),       // unitId -> { unitId, x, y, seq, acked, state }
   cmds: new Map(),         // seq -> { seq, unitId, kind, state, rtt }
@@ -41,7 +43,12 @@ let derived = { list: [], links: [], cov: null, paths: [], silent: true };
 // The jammer is part of the simulated scenario and independent of GPS jamming.
 const env = () => ({ jammers: st.cond.jammer ? JAMMERS : [] });
 let cursorPx = null, started = false;
-const map = createMap($('map'), { onView: () => { if (started) renderCursor(); }, canDblZoom: () => !st.deploy && !st.aoDraw });
+const map = createMap($('map'), {
+  onView: () => { if (started) renderCursor(); },
+  // Double-click zooms, except while placing things and on the AO outline (which opens EDIT AO).
+  canDblZoom: (px, py) => !st.deploy && !st.aoDraw && !(st.aoEdit ? aoEditHit(px, py) : nearAoOutline(px, py)),
+  claimPointer: (e) => aoEditPointerDown(e),
+});
 
 // ---------- store ----------
 function onMsg(m) {
@@ -312,7 +319,7 @@ function drawMap() {
   map.render({
     units: derived.list, byId: st.units, links: derived.links, paths: derived.paths, cov: derived.cov,
     selId: st.sel, layers: st.layers, meshPrimary: st.cond.starlinkOff || !source.sim,
-    orders: [...st.orders.values()], deploy: st.deploy, ao: st.ao, aoDraw: st.aoDraw, env: env(), night: st.night,
+    orders: [...st.orders.values()], deploy: st.deploy, ao: st.ao, aoDraw: st.aoDraw, aoEdit: st.aoEdit, env: env(), night: st.night,
     baseCls: st.base && st.base.cls, hover: cursorPx,
   });
 }
@@ -444,12 +451,12 @@ function setBaseline() {
 
 // ---------- area of operations ----------
 const SECTOR_BOUNDS = { x0: 0, y0: 0, x1: S.w, y1: S.h };
-function setAo(pts, { save = true, refit = true } = {}) {
+function setAo(pts, { save = true, refit = true, bounds = true } = {}) {
   st.ao = pts;
   st.grid = aoGrid(pts, st.cell);
   st.base = null;
   if (save) try { localStorage.setItem('c2.ao', JSON.stringify(pts.map((p) => { const g = toGeo(p.x, p.y); return [+g.lat.toFixed(6), +g.lon.toFixed(6)]; }))); } catch { /* storage unavailable */ }
-  map.setBounds(pts.length >= 3 ? { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) } : SECTOR_BOUNDS, refit);
+  if (bounds) map.setBounds(pts.length >= 3 ? { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) } : SECTOR_BOUNDS, refit);
   if (started) refresh();
 }
 function setCell(m) {
@@ -464,20 +471,8 @@ function aoPointProblem(p) {
   if (st.aoDraw.pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 10)) return 'SAME AS AN EXISTING POINT';
   return '';
 }
-// Why a polygon cannot be used as an AO, or '' if it can.
-function aoProblem(pts) {
-  if (pts.length < 3) return 'NEEDS AT LEAST 3 POINTS';
-  const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-  const hit = (a, b, c, d) => cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0;
-  const n = pts.length;
-  for (let i = 0; i < n; i++) if (Math.hypot(pts[i].x - pts[(i + 1) % n].x, pts[i].y - pts[(i + 1) % n].y) < 10) return 'TWO POINTS ARE THE SAME';
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    if (j === i + 1 || (i === 0 && j === n - 1)) continue;   // neighbours share a corner
-    if (hit(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n])) return 'OUTLINE CROSSES ITSELF';
-  }
-  if (aoGrid(pts, st.cell).n < 4) return `TOO SMALL OR A LINE: UNDER 4 CELLS OF ${st.cell} M`;
-  return '';
-}
+// Why a polygon cannot be used as an AO, or '' if it can (rules in aogeom.js).
+const aoProblem = (pts) => geom.aoProblem(pts, { inside: (p) => inSector(p.x, p.y), cells: (q) => aoGrid(q, st.cell).n });
 function loadAo() {
   let pts = null;
   try {
@@ -489,7 +484,7 @@ function loadAo() {
   // Nothing stored: start with the whole sector. A stored empty list means the operator cleared it.
   setAo(pts || [{ x: 0, y: 0 }, { x: S.w, y: 0 }, { x: S.w, y: S.h }, { x: 0, y: S.h }], { save: false });
 }
-function startAo() { if (st.deploy) cancelDeploy(); st.aoDraw = { pts: [], hover: null }; aoMsg(''); syncAoUi(); $('toolHint').focus(); drawMap(); }
+function startAo() { if (st.deploy) cancelDeploy(); if (st.aoEdit) cancelAoEdit(); st.aoDraw = { pts: [], hover: null }; aoMsg(''); syncAoUi(); $('toolHint').focus(); drawMap(); }
 function cancelAo() { st.aoDraw = null; syncAoUi(); drawMap(); }
 function aoMsg(t) { $('aoMsg').textContent = t; }
 function finishAo() {
@@ -524,6 +519,168 @@ $('aoMgrs').addEventListener('keydown', (e) => {
   st.aoDraw.pts.push(p); el.value = ''; aoMsg(''); drawMap();
 });
 
+// ---------- EDIT AO ----------
+// Vertices are dragged, inserted (midpoint handles), deleted and nudged; the whole AO can be moved
+// (centre handle, or Shift+drag inside). Coverage follows live. Nothing is stored until DONE.
+const HIT_VERTEX = 16, HIT_MID = 13, HIT_MOVE = 16;   // hit radii [px]; the handles are drawn smaller
+const scrOf = (p) => map.toScreen(p.x, p.y);
+function nearAoOutline(px, py) {
+  if (st.ao.length < 3) return false;
+  const s = st.ao.map(scrOf);
+  return geom.distToOutline({ x: px, y: py }, s) < 9;
+}
+// What is under the pointer in edit mode: { type:'v'|'mid'|'move', i } or null.
+function aoEditHit(px, py, shift) {
+  const ed = st.aoEdit, s = ed.pts.map(scrOf), d = (p) => Math.hypot(p.x - px, p.y - py);
+  let best = null, bd = HIT_VERTEX;
+  s.forEach((p, i) => { if (d(p) <= bd) { bd = d(p); best = { type: 'v', i }; } });
+  if (best) return best;
+  bd = HIT_MID;
+  geom.midpoints(s).forEach((p, i) => { if (d(p) <= bd) { bd = d(p); best = { type: 'mid', i }; } });
+  if (best) return best;
+  if (d(geom.centroid(s)) <= HIT_MOVE) return { type: 'move' };
+  if (shift) { const w = map.toWorld(px, py); if (inPolygon(w.x, w.y, ed.pts)) return { type: 'move' }; }
+  return null;
+}
+function startAoEdit() {
+  if (st.ao.length < 3) { log('SYS', 'NO AO TO EDIT — DRAW ONE WITH SET AO', 'warn'); return; }
+  if (st.deploy) cancelDeploy();
+  if (st.aoDraw) cancelAo();
+  st.aoEdit = { pts: st.ao.map((p) => ({ ...p })), orig: st.ao.map((p) => ({ ...p })), sel: null, undo: [], redo: [], drag: null, invalid: '' };
+  syncAoEditUi(); aoEditMsg(''); renderAoEdit(); drawMap();
+  $('aoEdit').focus();
+}
+function endAoEdit() { st.aoEdit = null; aoEditMsg(''); syncAoEditUi(); mapEl.style.cursor = ''; }
+function cancelAoEdit() {
+  const ed = st.aoEdit; if (!ed) return;
+  endAoEdit();
+  setAo(ed.orig, { save: false, refit: false });   // back to the shape before editing
+  $('btnAoEdit').focus();
+}
+function saveAoEdit() {
+  const ed = st.aoEdit; if (!ed) return;
+  const bad = aoProblem(ed.pts);
+  if (bad) { aoEditMsg(`CANNOT SAVE: ${bad}`); return; }
+  endAoEdit();
+  setAo(ed.pts, { save: true, refit: false });
+  log('SYS', `AO EDITED — ${ed.pts.length} POINTS, ${(geom.polygonArea(ed.pts) / 1e6).toFixed(1)} KM², ${st.grid.n} CELLS OF ${st.cell} M`);
+  $('btnAoEdit').focus();
+}
+function syncAoEditUi() {
+  const on = !!st.aoEdit;
+  $('aoEdit').hidden = !on;
+  $('btnAoEdit').setAttribute('aria-pressed', String(on));
+  $('bottom').classList.toggle('tooling', on || !!st.aoDraw);
+}
+function aoEditMsg(t) { $('aoEditMsg').textContent = t; }
+// Apply a finished edit: remember the previous shape for undo, then show the new one.
+function aoEditCommit(pts, { from = null, sel } = {}) {
+  const ed = st.aoEdit;
+  ed.undo.push(from || ed.pts); ed.redo = [];
+  if (ed.undo.length > 100) ed.undo.shift();
+  aoEditShow(pts, sel);
+}
+// Show a (possibly unfinished or invalid) shape; coverage is recounted when it is valid.
+let lastRecount = 0;
+function aoEditShow(pts, sel, { throttle = false } = {}) {
+  const ed = st.aoEdit;
+  ed.pts = pts; if (sel !== undefined) ed.sel = sel;
+  ed.invalid = aoProblem(pts);
+  const now = performance.now();
+  // The view must not refit under the pointer while editing, so the map bounds are left alone.
+  if (!ed.invalid && (!throttle || now - lastRecount > 120)) { lastRecount = now; setAo(pts, { save: false, bounds: false }); }
+  else drawMap();
+  renderAoEdit();
+}
+function aoEditUndo(redo) {
+  const ed = st.aoEdit, from = redo ? ed.redo : ed.undo, to = redo ? ed.undo : ed.redo;
+  if (!from.length) return;
+  to.push(ed.pts);
+  aoEditMsg('');
+  aoEditShow(from.pop(), null);
+}
+function aoEditDelete(i = st.aoEdit.sel) {
+  const ed = st.aoEdit;
+  if (i == null) { aoEditMsg('SELECT A POINT FIRST'); return; }
+  if (ed.pts.length <= 3) { aoEditMsg('AN AO NEEDS AT LEAST 3 POINTS'); return; }
+  const next = geom.removeVertex(ed.pts, i), bad = aoProblem(next);
+  if (bad) { aoEditMsg(`CANNOT DELETE: ${bad}`); return; }
+  aoEditMsg('');
+  aoEditCommit(next, { sel: Math.min(i, next.length - 1) });
+}
+function aoEditNudge(dx, dy) {
+  const ed = st.aoEdit, i = ed.sel, p = ed.pts[i];
+  const next = geom.moveVertex(ed.pts, i, { x: p.x + dx, y: p.y + dy }), bad = aoProblem(next);
+  if (bad) { aoEditMsg(`NOT MOVED: ${bad}`); return; }
+  aoEditMsg('');
+  aoEditCommit(next);
+}
+function renderAoEdit() {
+  const ed = st.aoEdit; if (!ed) return;
+  setHtml($('aoEditInfo'), `<b>${ed.pts.length}</b> POINTS  <b>${(geom.polygonArea(ed.pts) / 1e6).toFixed(1)}</b> KM²  <b>${ed.invalid ? '—' : st.grid.n}</b> CELLS`);
+  const f = $('aoEditMgrs');
+  if (document.activeElement !== f) { f.value = ed.sel == null ? '' : mgrs(ed.pts[ed.sel].x, ed.pts[ed.sel].y); f.classList.remove('err'); }
+  f.disabled = ed.sel == null;
+  $('aoUndo').disabled = !ed.undo.length; $('aoRedo').disabled = !ed.redo.length;
+  $('aoDel').disabled = ed.sel == null || ed.pts.length <= 3;
+  $('aoSave').disabled = !!ed.invalid;
+  if (ed.invalid && ed.drag) aoEditMsg(`INVALID: ${ed.invalid}`);
+}
+// Pointer gestures on the map while editing. Returns true when a handle takes the gesture;
+// otherwise the map pans as usual.
+function aoEditPointerDown(e) {
+  const ed = st.aoEdit; if (!ed) return false;
+  const { px, py } = evPt(e), hit = aoEditHit(px, py, e.shiftKey);
+  if (!hit) return false;
+  const w = map.toWorld(px, py);
+  let pts = ed.pts, i = hit.i;
+  if (hit.type === 'mid') { pts = geom.insertVertex(ed.pts, hit.i, geom.midpoints(ed.pts)[hit.i]); i = hit.i + 1; }
+  ed.drag = { type: hit.type === 'move' ? 'move' : 'v', i, from: ed.pts, base: pts, w0: w, moved: hit.type === 'mid' };
+  aoEditMsg('');
+  if (hit.type !== 'move') aoEditShow(pts, i); else aoEditShow(pts, ed.sel);
+  mapEl.setPointerCapture(e.pointerId);
+  mapEl.style.cursor = 'grabbing';
+  return true;
+}
+function aoEditPointerMove(e) {
+  const ed = st.aoEdit, d = ed && ed.drag; if (!d) return false;
+  const { px, py } = evPt(e), w = map.toWorld(px, py);
+  d.moved = true;
+  const pts = d.type === 'move' ? geom.translate(d.base, w.x - d.w0.x, w.y - d.w0.y) : geom.moveVertex(d.base, d.i, w);
+  aoEditShow(pts, undefined, { throttle: true });
+  return true;
+}
+function aoEditPointerUp() {
+  const ed = st.aoEdit, d = ed && ed.drag; if (!d) return;
+  ed.drag = null; mapEl.style.cursor = '';
+  if (!d.moved) { renderAoEdit(); drawMap(); return; }            // a click: the point is just selected
+  const pts = ed.pts, bad = aoProblem(pts);
+  if (bad) {                                                       // snap back to the shape before the drag
+    aoEditShow(d.from, d.type === 'move' ? ed.sel : d.from.length === pts.length ? d.i : null);
+    aoEditMsg(`REVERTED: ${bad}`);
+    return;
+  }
+  ed.pts = d.from;                                                 // so the undo entry is the pre-drag shape
+  aoEditCommit(pts);
+}
+$('aoEdit').tabIndex = -1;
+$('btnAoEdit').addEventListener('click', () => (st.aoEdit ? cancelAoEdit() : startAoEdit()));
+$('aoUndo').addEventListener('click', () => aoEditUndo(false));
+$('aoRedo').addEventListener('click', () => aoEditUndo(true));
+$('aoDel').addEventListener('click', () => aoEditDelete());
+$('aoSave').addEventListener('click', saveAoEdit);
+$('aoCancel').addEventListener('click', cancelAoEdit);
+$('aoEditMgrs').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); e.stopPropagation();
+  const ed = st.aoEdit, el = e.currentTarget, p = parseMgrs(el.value);
+  const next = p && ed.sel != null ? geom.moveVertex(ed.pts, ed.sel, p) : null;
+  const bad = !p ? 'NOT A VALID MGRS REFERENCE IN THIS ZONE' : aoProblem(next);
+  el.classList.toggle('err', !!bad);
+  if (bad) { aoEditMsg(`NOT MOVED: ${bad}`); return; }
+  aoEditMsg(''); aoEditCommit(next); el.blur(); $('aoEdit').focus();
+});
+
 function renderLog() {
   const now = Date.now();
   // Lines carry the time only; a date line marks where the (UTC) day changes.
@@ -549,6 +706,7 @@ const deployables = () => derived.list.filter((u) => ROLES[u.role].deployable);
 
 function startDeploy(pt = null) {
   if (st.aoDraw) cancelAo();
+  if (st.aoEdit) cancelAoEdit();
   const sel = st.units.get(st.sel);
   st.deploy = { unitId: sel && ROLES[sel.role].deployable ? sel.id : null, hover: null, pt, cov: null, route: null, armed: false };
   $('dpMgrs').value = pt ? mgrs(pt.x, pt.y) : ''; $('dpMgrs').classList.remove('err');
@@ -759,8 +917,12 @@ function renderCursor() {
 }
 const evPt = (e) => { const r = mapEl.getBoundingClientRect(); return { px: e.clientX - r.left, py: e.clientY - r.top }; };
 
+mapEl.addEventListener('pointermove', (e) => { aoEditPointerMove(e); });
+mapEl.addEventListener('pointerup', aoEditPointerUp);
+mapEl.addEventListener('pointercancel', aoEditPointerUp);
 mapEl.addEventListener('mousemove', (e) => {
   const { px, py } = evPt(e), w = map.toWorld(px, py);
+  if (st.aoEdit && !st.aoEdit.drag) mapEl.style.cursor = aoEditHit(px, py, e.shiftKey) ? 'grab' : '';
   cursorPx = { px, py }; renderCursor();
   if (st.aoDraw) st.aoDraw.hover = w;
   queueMapDraw();   // hover fans out stacked symbols
@@ -776,6 +938,11 @@ mapEl.addEventListener('mouseleave', () => {
 });
 mapEl.addEventListener('click', (e) => {
   if (map.consumeDrag()) return;   // end of a pan
+  if (st.aoEdit) {                 // clicks only select handles (done on pointer down); empty map deselects
+    const { px, py } = evPt(e);
+    if (!aoEditHit(px, py, e.shiftKey) && st.aoEdit.sel != null) { st.aoEdit.sel = null; renderAoEdit(); drawMap(); }
+    return;
+  }
   const { px, py } = evPt(e), w = map.toWorld(px, py);
   const hit = map.pick(px, py, derived.list);
   if (st.aoDraw) {
@@ -793,11 +960,20 @@ mapEl.addEventListener('click', (e) => {
   refresh();
   rowEls.get(st.sel)?.scrollIntoView({ block: 'nearest' });
 });
-mapEl.addEventListener('dblclick', () => { if (st.aoDraw) finishAo(); });
+mapEl.addEventListener('dblclick', (e) => {
+  if (st.aoDraw) { finishAo(); return; }
+  const { px, py } = evPt(e);
+  if (!st.deploy && !st.aoEdit && nearAoOutline(px, py)) startAoEdit();   // double-click the outline to edit it
+});
 mapEl.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (st.aoDraw) return;
   const { px, py } = evPt(e), w = map.toWorld(px, py);
+  if (st.aoEdit) {                 // right-click a point: delete it
+    const hit = aoEditHit(px, py);
+    if (hit && hit.type === 'v') { st.aoEdit.sel = hit.i; aoEditDelete(hit.i); }
+    return;
+  }
   if (!inSector(w.x, w.y)) return;
   if (st.deploy) setDeployPt(w); else startDeploy(w);
 });
@@ -869,11 +1045,13 @@ for (const b of document.querySelectorAll('[data-cond]')) {
 
 const PAN = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 window.addEventListener('keydown', (e) => {
+  if (st.aoEdit && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); aoEditUndo(e.shiftKey); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const field = e.target.closest?.('input, textarea, select'), button = e.target.closest?.('button');
   if (e.key === 'Escape') {
     if (!$('exportMenu').hidden) showExport(false);
     else if (st.aoDraw) cancelAo();
+    else if (st.aoEdit) cancelAoEdit();
     else if (st.deploy) cancelDeploy();
     else if (!$('covHelp').hidden) { $('covHelp').hidden = true; $('covInfo').setAttribute('aria-expanded', 'false'); }
     else { st.sel = null; st.expanded = null; refresh(); }
@@ -887,9 +1065,19 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') finishAo(); else { st.aoDraw.pts.pop(); aoMsg(''); drawMap(); }
     return;
   }
+  if (st.aoEdit) {
+    const ed = st.aoEdit, n = ed.pts.length, step = (e.shiftKey ? 10 : 1) * UI.aoNudgeM;
+    const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+    if (e.key === 'Tab' && !button) { e.preventDefault(); aoEditMsg(''); ed.sel = ed.sel == null ? (e.shiftKey ? n - 1 : 0) : (ed.sel + (e.shiftKey ? n - 1 : 1)) % n; renderAoEdit(); drawMap(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); saveAoEdit(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); aoEditDelete(); return; }
+    if (NUDGE[e.key] && ed.sel != null) { e.preventDefault(); aoEditNudge(NUDGE[e.key][0] * step, NUDGE[e.key][1] * step); return; }
+    if (e.key.toLowerCase() === 'm' && ed.sel != null) { e.preventDefault(); $('aoEditMgrs').focus(); $('aoEditMgrs').select(); return; }
+  }
   const key = e.key.toLowerCase();
   if (key === 'd') { st.deploy ? cancelDeploy() : startDeploy(); }
   else if (key === 'a') { st.aoDraw ? cancelAo() : startAo(); }
+  else if (key === 'e') { if (!st.aoEdit) startAoEdit(); }
   else if (key === 'k') { e.shiftKey ? ackAll() : ackTop(); }
   else if (key === 'n') setNight(!st.night);
   else if (key === 'f') map.fit();

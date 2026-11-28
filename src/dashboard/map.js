@@ -23,7 +23,8 @@ const LBL = 12.5 * SYM + 7;     // label offset to the right of a symbol
 const PICK = 30;                // pick radius [px], sized for touch
 const K_MAX = 0.8;              // closest zoom [px per metre]
 
-export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
+// claimPointer(e): return true to take a pointer gesture (e.g. dragging an AO handle); the map then does not pan.
+export function createMap(canvas, { onView = () => {}, canDblZoom = () => true, claimPointer = () => false } = {}) {
   const ctx = canvas.getContext('2d');
   // View: k = px per metre, (ox, oy) = screen position of the sector's NW corner.
   let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, hatchBase = null, crossHatch = null, stipple = [], last = null;
@@ -100,6 +101,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   let drag = null, dragged = false;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    dragged = false;
+    if (claimPointer(e)) return;
     drag = { x: e.clientX, y: e.clientY, ox, oy, moved: false };
     dragged = false;
     canvas.setPointerCapture(e.pointerId);
@@ -122,8 +125,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0018)));
   }, { passive: false });
   canvas.addEventListener('dblclick', (e) => {
-    if (!canDblZoom()) return;
     const r = canvas.getBoundingClientRect();
+    if (!canDblZoom(e.clientX - r.left, e.clientY - r.top)) return;
     zoomAt(e.clientX - r.left, e.clientY - r.top, e.shiftKey ? 0.5 : 2);
   });
   // True once after a pan, so the click that ends a drag is not taken as select/deploy.
@@ -249,7 +252,42 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     if (close) ctx.closePath();
   }
   // Area of operations outline, and the polygon being drawn by the SET AO tool.
+  // AO being edited: outline, square vertex handles, small midpoint handles (drag to insert a
+  // vertex) and a move handle at the centre. Red while the shape is not acceptable.
+  function aoEditLayer(ed) {
+    const col = ed.invalid ? C.bad : C.accent, pts = ed.pts;
+    polygon(pts, true);
+    ctx.fillStyle = ed.invalid ? 'rgba(224,68,58,0.10)' : 'rgba(227,224,210,0.05)'; ctx.fill();
+    ctx.strokeStyle = C.casing; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+    pts.forEach((p, i) => {             // midpoint of the edge after vertex i
+      const q = pts[(i + 1) % pts.length], mx = Math.round((sx(p.x) + sx(q.x)) / 2), my = Math.round((sy(p.y) + sy(q.y)) / 2);
+      ctx.fillStyle = C.halo; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.rect(mx - 5.5, my - 5.5, 11, 11); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(mx - 3, my); ctx.lineTo(mx + 3, my); ctx.moveTo(mx, my - 3); ctx.lineTo(mx, my + 3); ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+    const c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 });
+    const cx = Math.round(sx(c.x)), cy = Math.round(sy(c.y));
+    ctx.fillStyle = C.halo; ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(cx, cy); ctx.lineTo(cx + dx * 8, cy + dy * 8);
+      ctx.moveTo(cx + dx * 8 - dx * 3 - dy * 3, cy + dy * 8 - dy * 3 - dx * 3); ctx.lineTo(cx + dx * 8, cy + dy * 8); ctx.lineTo(cx + dx * 8 - dx * 3 + dy * 3, cy + dy * 8 - dy * 3 + dx * 3);
+    }
+    ctx.stroke();
+    pts.forEach((p, i) => {
+      const x = Math.round(sx(p.x)), y = Math.round(sy(p.y)), on = i === ed.sel;
+      ctx.fillStyle = on ? col : C.halo; ctx.strokeStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.rect(x - 8, y - 8, 16, 16); ctx.fill(); ctx.stroke();
+      if (on) { ctx.strokeStyle = C.halo; ctx.lineWidth = 1; ctx.strokeRect(x - 5.5, y - 5.5, 11, 11); }
+    });
+    if (ed.sel != null && pts[ed.sel]) label(`${ed.sel + 1}/${pts.length}`, sx(pts[ed.sel].x) + 14, sy(pts[ed.sel].y) - 16, col, 12, 'left', true);
+  }
+
   function aoLayer(sc) {
+    if (sc.aoEdit) { aoEditLayer(sc.aoEdit); return; }
     const d = sc.aoDraw;
     if (sc.ao.length >= 3) {
       polygon(sc.ao, true);

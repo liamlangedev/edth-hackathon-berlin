@@ -40,7 +40,7 @@
 :root.night button[aria-pressed="true"], :root.night #scenario button.caution[aria-pressed="true"], :root.night button.arm[aria-pressed="true"] { background: transparent; color: var(--hi); border-color: var(--hi); box-shadow: inset 0 -4px 0 var(--hi); }
 :root.night #scenario button.caution[aria-pressed="true"], :root.night button.arm[aria-pressed="true"] { color: var(--warn); border-color: var(--warn); box-shadow: inset 0 -4px 0 var(--warn); }
 :root.night button.primary[aria-pressed="true"], :root.night #deploy .chips button[aria-pressed="true"] sup { color: var(--hi); }
-:root.night .tag, :root.night #deploy h2, :root.night #toolHint h2 { background: transparent; color: var(--hi); border: 1px solid var(--hi); }
+:root.night .tag, :root.night #deploy h2, :root.night #toolHint h2, :root.night #aoEdit h2 { background: transparent; color: var(--hi); border: 1px solid var(--hi); }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
@@ -90,7 +90,7 @@ button.tag { background: var(--text); color: var(--bg); }
 
 /* left panel */
 #side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
-#menu { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
+#menu { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .45rem .5rem; border-bottom: 1px solid var(--line); }
 #menu .brk { flex-basis: 100%; height: 0; }
 #menu .lbl { margin-right: .2rem; }
 #exportMenu { position: absolute; z-index: 5; top: calc(var(--hit) + .7rem); right: .6rem; display: flex; flex-direction: column; background: var(--panel2); border: 1px solid var(--accent); }
@@ -220,10 +220,18 @@ button.arm { color: var(--warn); border-color: var(--warn); }
 button.arm[aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: var(--on-warn); }
 #dpMgrs { width: 14rem; }
 /* SET AO bar: one line in the bottom strip, so it never covers the map or takes its clicks */
-#toolHint { position: absolute; inset: 0; display: flex; align-items: center; gap: .8rem; padding: 0 .7rem 0 0; background: var(--panel2); border-top: 1px solid var(--accent); font-family: var(--ui); letter-spacing: .05em; white-space: nowrap; overflow: hidden; }
-#toolHint:focus { outline: none; }
-#toolHint h2 { align-self: stretch; display: flex; align-items: center; font: 700 1rem var(--ui); letter-spacing: .16em; color: var(--on-accent); background: var(--accent); padding: 0 .7rem; }
-#toolHint .keys, #toolHint label { color: var(--dim); } #toolHint .keys b { color: var(--line2); }
+#toolHint, #aoEdit { position: absolute; inset: 0; display: flex; align-items: center; gap: .8rem; padding: 0 .7rem 0 0; background: var(--panel2); border-top: 1px solid var(--accent); font-family: var(--ui); letter-spacing: .05em; white-space: nowrap; overflow: hidden; }
+#toolHint:focus, #aoEdit:focus { outline: none; }
+#toolHint h2, #aoEdit h2 { align-self: stretch; display: flex; align-items: center; font: 700 1rem var(--ui); letter-spacing: .16em; color: var(--on-accent); background: var(--accent); padding: 0 .7rem; }
+#toolHint .keys, #toolHint label, #aoEdit label { color: var(--dim); }
+#aoEdit { gap: .5rem; }
+#aoEdit button { padding: 0 .55rem; flex: none; }
+#aoEdit h2, #aoEdit label, #aoEdit input, #aoEditInfo { flex: none; }
+#aoEditInfo b { font-weight: 400; color: var(--hi); font-family: var(--mono); }
+#aoEditMgrs { width: 12.5rem; }
+/* Edit messages sit on the map, where the operator is looking, not squeezed into the bar. */
+#aoEditMsg { top: 4.4rem; left: 50%; transform: translateX(-50%); z-index: 3; color: var(--bad); border-color: var(--bad); font-family: var(--ui); letter-spacing: .06em; white-space: nowrap; pointer-events: none; }
+#aoEditMsg:empty { display: none; } #toolHint .keys b { color: var(--line2); }
 #toolHint #aoMsg { color: var(--bad); overflow: hidden; text-overflow: ellipsis; }
 #bottom.tooling { min-height: calc(var(--hit) + .8rem); }
 
@@ -235,3 +243,5 @@ button.arm[aria-pressed="true"] { background: var(--warn); border-color: var(--w
 #logList .k { font-family: var(--ui); letter-spacing: .08em; color: var(--dim); }
 #logList li.cmd .k { color: var(--accent); }
 #logList .state { margin-left: 1rem; }
+
+#menu > button { padding: 0 .4rem; }

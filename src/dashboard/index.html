@@ -22,7 +22,8 @@
 <aside id="side">
   <nav id="menu">
     <button type="button" id="btnDeploy" class="primary" title="Send a unit to a point on the map">DEPLOY <kbd>D</kbd></button>
-    <button type="button" id="btnAo" title="Draw the area of operations that coverage is measured in">SET AO <kbd>A</kbd></button>
+    <button type="button" id="btnAo" title="Draw a new area of operations (A)">SET AO</button>
+    <button type="button" id="btnAoEdit" title="Edit the area of operations: drag its points (E, or double-click its outline)">EDIT AO</button>
     <span class="grow"></span>
     <button type="button" id="btnExport" aria-haspopup="true" aria-expanded="false" title="Download units, AO and coverage for other tools">EXPORT</button>
     <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">FEED</button>
@@ -66,6 +67,7 @@
       <button type="button" id="covBase" disabled title="Accept the current predicted coverage as the new normal">SET BASELINE</button>
     </div>
     <div id="staleBanner" hidden></div>
+    <div id="aoEditMsg" class="ov" role="status"></div>
     <div id="simmark" class="ov">SIMULATED DATA</div>
     <div id="zoom" class="ov">
       <button type="button" data-zoom="in" title="Zoom in">+</button>
@@ -89,6 +91,17 @@
       <span class="grow"></span>
       <button type="button" id="aoDone">CLOSE AO</button>
       <button type="button" id="aoClear" title="Remove the AO; coverage is then not rated">CLEAR AO</button>
+    </div>
+    <div id="aoEdit" class="toolbar" hidden>
+      <h2>EDIT AO</h2>
+      <span id="aoEditInfo"></span>
+      <label for="aoEditMgrs">POINT</label><input id="aoEditMgrs" type="text" placeholder="SELECT A POINT" autocomplete="off" spellcheck="false" title="MGRS of the selected point (M); Enter applies">
+      <span class="grow"></span>
+      <button type="button" id="aoUndo" title="Undo (Ctrl/Cmd+Z)">UNDO</button>
+      <button type="button" id="aoRedo" title="Redo (Shift+Ctrl/Cmd+Z)">REDO</button>
+      <button type="button" id="aoDel" title="Delete the selected point (Delete, or right-click the point)">DELETE PT</button>
+      <button type="button" id="aoSave" class="primary" title="Save the AO (Enter)">DONE <kbd>↵</kbd></button>
+      <button type="button" id="aoCancel" title="Discard the changes (Esc)">CANCEL <kbd>ESC</kbd></button>
     </div>
     <div id="deploy" hidden>
       <h2>DEPLOY</h2>
