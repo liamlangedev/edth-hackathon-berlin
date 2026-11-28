@@ -109,7 +109,23 @@ JOBS = [
     ("DART_alles_MK4S-06", ALL, "Original Prusa MK4S 0.6 nozzle", "0.32mm SPEED @MK4S 0.6", "Generic PLA @MK4S 0.6", COMMON),
     ("DART_alles_MK4S-HF04", ALL, "Original Prusa MK4S HF0.4 nozzle", "0.25mm SPEED @MK4S HF0.4", "Generic PLA @MK4S HF0.4", COMMON),
     ("DART_alles_MK4-06", ALL, "Original Prusa MK4 Input Shaper 0.6 nozzle", "0.32mm SPEED @MK4IS 0.6", "Generic PLA @PGIS 0.6", COMMON),
+    # zwei Drucker gleichzeitig
+    ("DART_1von2_MK4S-HF04_heck", ["tail", "sep"], "Original Prusa MK4S HF0.4 nozzle", "0.25mm SPEED @MK4S HF0.4",
+     "Generic PLA @MK4S HF0.4", COMMON),
+    ("DART_2von2_MK4S-06_rohr_nase_ringe_schlitten", ["mid", "nose", "sled", "ring", "ring"],
+     "Original Prusa MK4S 0.6 nozzle", "0.32mm SPEED @MK4S 0.6", "Generic PLA @MK4S 0.6", COMMON),
 ]
+JOBS += [
+    # drei Drucker gleichzeitig
+    ("DART_1von3_MK4S-HF04_heck", ["tail", "sep"], "Original Prusa MK4S HF0.4 nozzle", "0.25mm SPEED @MK4S HF0.4",
+     "Generic PLA @MK4S HF0.4", COMMON),
+    ("DART_2von3_MK4S-06_rohr", ["mid"], "Original Prusa MK4S 0.6 nozzle", "0.32mm SPEED @MK4S 0.6",
+     "Generic PLA @MK4S 0.6", COMMON),
+    ("DART_3von3_MK4-06_nase_ringe_schlitten", ["nose", "sled", "ring", "ring"],
+     "Original Prusa MK4 Input Shaper 0.6 nozzle", "0.32mm SPEED @MK4IS 0.6", "Generic PLA @PGIS 0.6", COMMON),
+]
+if len(sys.argv) > 4:
+    JOBS = [j for j in JOBS if sys.argv[4] in j[0]]
 
 for fname, names, printer, print_, filament, extra in JOBS:
     stl = out_dir / f"{fname}.stl"
