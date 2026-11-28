@@ -22,6 +22,7 @@
 @media (min-width: 1800px) { :root { font-size: 13.5px; } }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
   background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 1rem; line-height: 1.25;
@@ -61,7 +62,8 @@ button.tag { background: var(--text); color: var(--bg); }
 
 /* left panel */
 #side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
-#menu { display: flex; align-items: center; gap: .35rem; padding: .5rem .7rem; border-bottom: 1px solid var(--line); }
+#menu { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .5rem .7rem; border-bottom: 1px solid var(--line); }
+#menu .brk { flex-basis: 100%; height: 0; }
 #menu .lbl { font-family: var(--ui); letter-spacing: .1em; color: var(--dim); margin-right: .2rem; font-size: .9rem; }
 #unitsHead { display: flex; gap: 1rem; padding: .3rem .7rem .3rem 1rem; font-family: var(--ui); letter-spacing: .1em; color: var(--dim); border-bottom: 1px solid var(--line); background: var(--panel2); }
 #unitsHead b { font-weight: 400; color: var(--text); }
@@ -91,9 +93,17 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) 7.1rem; min-width: 0; m
 #map { touch-action: none; }
 #mapwrap.deploying #map { cursor: crosshair; }
 .ov { position: absolute; background: rgba(9, 12, 13, .88); border: 1px solid var(--line2); padding: .3rem .6rem; }
-#covstat { top: .5rem; left: calc(30px + .6rem); display: flex; gap: 1.1rem; font-size: 1.08rem; }
+#covstat { top: .5rem; left: calc(30px + .6rem); display: flex; align-items: center; gap: 1.1rem; white-space: nowrap; }
+#covstat b { font-weight: 400; color: var(--hi); } #covstat b.warn { color: var(--warn); } #covstat b.bad { color: var(--bad); }
+#covstat b.big { font-size: 1.25rem; font-weight: 700; }
+#covstat .cells { display: flex; align-items: center; gap: .2rem; }
+#covstat button { padding: .05rem .4rem; font-family: var(--mono); letter-spacing: 0; }
+#covHelp { top: 3rem; left: calc(30px + .6rem); width: 44rem; padding: .6rem .8rem; line-height: 1.5; font-family: var(--ui); font-size: 1.05rem; letter-spacing: .02em; }
+#covHelp b { color: var(--hi); } #covHelp b.warn { color: var(--warn); } #covHelp b.bad { color: var(--bad); }
+#toolHint { top: 3rem; left: 50%; transform: translateX(-50%); display: flex; gap: 1.2rem; font-family: var(--ui); letter-spacing: .08em; border-color: var(--accent); white-space: nowrap; pointer-events: none; }
+#toolHint span { color: var(--dim); }
 #covstat i, #cursor i { font-style: normal; font-family: var(--ui); letter-spacing: .1em; color: var(--dim); margin-right: .4rem; font-size: .9rem; }
-#simmark { top: .5rem; left: 50%; transform: translateX(-50%); border-color: var(--text); color: var(--text); font-family: var(--ui); letter-spacing: .16em; pointer-events: none; }
+#simmark { top: .5rem; right: 11.5rem; border-color: var(--text); color: var(--text); font-family: var(--ui); letter-spacing: .16em; pointer-events: none; }
 #cursor { bottom: calc(18px + .5rem); left: calc(30px + .6rem); display: flex; align-items: center; gap: 1rem; pointer-events: none; }
 #cursor .scale { display: flex; align-items: center; gap: .5rem; }
 #cursor .scale b { display: inline-block; height: .45rem; border: 1px solid var(--text); border-top: 0; }
@@ -103,7 +113,8 @@ main { display: grid; grid-template-rows: minmax(0, 1fr) 7.1rem; min-width: 0; m
 #legend { bottom: calc(18px + 1.9rem); right: .9rem; display: flex; gap: .9rem; font-family: var(--ui); letter-spacing: .08em; color: var(--dim); font-size: .9rem; pointer-events: none; }
 #legend span { display: flex; align-items: center; gap: .35rem; }
 .sw { width: .9rem; height: .9rem; border: 1px solid var(--line2); display: inline-block; }
-.sw.c1 { background: rgba(78, 118, 150, .30); } .sw.c2 { background: rgba(64, 176, 168, .38); }
+.sw.marg { background: rgba(230, 180, 0, .34); }
+.sw.jam { background: repeating-linear-gradient(135deg, rgba(240, 60, 50, .9) 0 1px, transparent 1px 4px), repeating-linear-gradient(45deg, rgba(240, 60, 50, .9) 0 1px, transparent 1px 4px); }
 .sw.gap { background: repeating-linear-gradient(135deg, rgba(214, 72, 60, .6) 0 1px, rgba(214, 72, 60, .08) 1px 4px); }
 .ln { width: 1.3rem; height: 2px; display: inline-block; background: #8d9a9c; } .ln.warn { background: var(--warn); } .ln.bad { background: var(--bad); }
 

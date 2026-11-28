@@ -1,15 +1,14 @@
 // Canvas map: satellite imagery (online) or plain grid (offline), MGRS grid, coverage,
 // mesh links, unit symbols, deploy preview. Grid north is up.
-import { SECTOR as S, RADIO as R, ROLES, IMAGERY } from './config.js';
-import { covRadius, linkBetween } from './model.js';
+import { SECTOR as S, RADIO as R, ROLES, IMAGERY, COVERAGE as CV } from './config.js';
+import { covRadius, linkBetween, jamRadius, CLS } from './model.js';
 import { toGeo, toLocal } from './geo.js';
 
 const C = {
   bg: '#090c0d', sector: '#0d1214', grid: 'rgba(255,255,255,0.10)', gridMajor: 'rgba(255,255,255,0.20)', gridFine: 'rgba(255,255,255,0.05)',
   gridText: '#5d6c70', gridTextHi: '#8a999c', casing: 'rgba(5,8,9,0.6)',
-  cov1: 'rgba(78,118,150,0.20)', cov2: 'rgba(64,176,168,0.25)', cov2Edge: 'rgba(110,220,205,0.28)',
-  gapFill: 'rgba(214,72,60,0.10)', gapLine: 'rgba(224,78,64,0.55)',
-  gain: 'rgba(233,237,234,0.22)', lossC: 'rgba(224,68,58,0.32)',
+  marginal: [230, 180, 0], gapFill: 'rgba(214,72,60,0.12)', gapLine: 'rgba(232,78,64,0.62)', jamLine: 'rgba(240,60,50,0.85)',
+  better: 'rgba(241,244,242,0.9)', worse: 'rgba(240,60,50,0.95)',
   link: '#9aa7a9', path: '#f1f4f2', warn: '#e6b400', bad: '#e0443a',
   frame: '#7cc4ea', frameFill: '#12303f', glyph: '#d4ecf8',
   accent: '#e3e0d2', text: '#cdd5d2', halo: '#090c0d',
@@ -23,7 +22,8 @@ const GUT = { l: 30, b: 18 };   // grid-label gutters, always on screen
 export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
   const ctx = canvas.getContext('2d');
   // View: k = px per metre, (ox, oy) = screen position of the sector's NW corner.
-  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, last = null;
+  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, crossHatch = null, last = null;
+  let bounds = { x0: 0, y0: 0, x1: S.w, y1: S.h };   // what FIT shows (the AO)
 
   const sx = (x) => ox + x * k;
   const sy = (y) => oy + (S.h - y) * k;
@@ -32,14 +32,15 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   function fit() {
     fitted = true;
     k = kFit;
-    ox = PAD.l + (W - PAD.l - PAD.r - S.w * k) / 2;
-    oy = PAD.t + (H - PAD.t - PAD.b - S.h * k) / 2;
+    ox = PAD.l + (W - PAD.l - PAD.r - (bounds.x1 - bounds.x0) * k) / 2 - bounds.x0 * k;
+    oy = PAD.t + (H - PAD.t - PAD.b - (bounds.y1 - bounds.y0) * k) / 2 - (S.h - bounds.y1) * k;
     changed();
   }
   // Keep the viewport centre inside the sector so the map cannot be lost off screen.
   function clamp() {
     const c = toWorld(W / 2, H / 2);
-    const cx = Math.max(0, Math.min(S.w, c.x)), cy = Math.max(0, Math.min(S.h, c.y));
+    const cx = Math.max(Math.min(0, bounds.x0), Math.min(Math.max(S.w, bounds.x1), c.x));
+    const cy = Math.max(Math.min(0, bounds.y0), Math.min(Math.max(S.h, bounds.y1), c.y));
     ox += (c.x - cx) * k; oy -= (c.y - cy) * k;
   }
   function changed() { if (last) render(last); onView(); }
@@ -55,6 +56,9 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   function zoomBy(f) { zoomAt((W + GUT.l) / 2, (H - GUT.b) / 2, f); }
   function centerOn(x, y) { fitted = false; ox = (W + GUT.l) / 2 - x * k; oy = (H - GUT.b) / 2 - (S.h - y) * k; clamp(); changed(); }
 
+  const calcFit = () => { kFit = Math.min((W - PAD.l - PAD.r) / (bounds.x1 - bounds.x0), (H - PAD.t - PAD.b) / (bounds.y1 - bounds.y0)); };
+  function setBounds(b, refit) { bounds = b; if (!W) return; calcFit(); if (refit || fitted) fit(); }
+
   function resize() {
     const r = canvas.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -62,12 +66,17 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     dpr = window.devicePixelRatio || 1;
     W = r.width; H = r.height;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    kFit = Math.min((W - PAD.l - PAD.r) / S.w, (H - PAD.t - PAD.b) / S.h);
-    const p = document.createElement('canvas'); p.width = p.height = 8 * dpr;
-    const pc = p.getContext('2d'); pc.scale(dpr, dpr);
-    pc.strokeStyle = C.gapLine; pc.lineWidth = 1;
-    pc.beginPath(); pc.moveTo(-2, 10); pc.lineTo(10, -2); pc.moveTo(-2, 2); pc.lineTo(2, -2); pc.moveTo(6, 10); pc.lineTo(10, 6); pc.stroke();
-    hatch = ctx.createPattern(p, 'repeat');
+    calcFit();
+    const pattern = (color, cross) => {
+      const p = document.createElement('canvas'); p.width = p.height = 8 * dpr;
+      const pc = p.getContext('2d'); pc.scale(dpr, dpr);
+      pc.strokeStyle = color; pc.lineWidth = 1;
+      pc.beginPath(); pc.moveTo(-2, 10); pc.lineTo(10, -2); pc.moveTo(-2, 2); pc.lineTo(2, -2); pc.moveTo(6, 10); pc.lineTo(10, 6);
+      if (cross) { pc.moveTo(-2, -2); pc.lineTo(10, 10); pc.moveTo(6, -2); pc.lineTo(10, 2); pc.moveTo(-2, 6); pc.lineTo(2, 10); }
+      pc.stroke();
+      return ctx.createPattern(p, 'repeat');
+    };
+    hatch = pattern(C.gapLine, false); crossHatch = pattern(C.jamLine, true);
     if (fitted || !c) fit();
     else { ox = W / 2 - c.x * k; oy = H / 2 - (S.h - c.y) * k; clamp(); changed(); }
   }
@@ -181,28 +190,72 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     else { ctx.fillStyle = C.sector; ctx.fillRect(sx(0), sy(S.h), S.w * k, S.h * k); }
   }
 
+  // Coverage per AO cell: good = no tint, marginal = yellow (stronger the weaker the signal),
+  // no link = red hatch, jammed = red cross-hatch on top. Cells are batched per style.
   function coverageLayer(cov, preview) {
-    const cs = S.cell * k;
-    for (let r = 0; r < cov.rows; r++) {
-      for (let c = 0; c < cov.cols; c++) {
-        const i = r * cov.cols + c;
-        const n = preview ? preview.cells[i] : cov.cells[i];
-        const x = sx(c * S.cell), y = sy((r + 1) * S.cell);
-        if (x > W || y > H || x + cs < 0 || y + cs < 0) continue;
-        if (n === 0) {
-          ctx.fillStyle = C.gapFill; ctx.fillRect(x, y, cs, cs);
-          // Anchor the hatch to the map, not the screen, so it does not crawl while panning.
-          const hx = ((ox % 8) + 8) % 8, hy = ((oy % 8) + 8) % 8;
-          ctx.save(); ctx.translate(hx, hy); ctx.fillStyle = hatch; ctx.fillRect(x - hx, y - hy, cs, cs); ctx.restore();
-        } else {
-          ctx.fillStyle = n >= 2 ? C.cov2 : C.cov1; ctx.fillRect(x, y, cs, cs);
-          if (n >= 2) { ctx.fillStyle = C.cov2Edge; ctx.fillRect(x + cs / 2 - 1.5, y + cs / 2 - 1.5, 3, 3); }
-        }
-        if (preview) {   // cells that change state if the order is confirmed
-          const was = cov.cells[i] > 0, will = n > 0;
-          if (was !== will) { ctx.fillStyle = will ? C.gain : C.lossC; ctx.fillRect(x, y, cs, cs); }
-        }
-      }
+    const g = cov.grid, cs = g.cell * k, show = preview || cov;
+    const none = new Path2D(), jam = new Path2D(), better = new Path2D(), worse = new Path2D();
+    const marg = [new Path2D(), new Path2D(), new Path2D()];
+    const span = CV.goodMargin - CV.minMargin;
+    for (let i = 0; i < g.n; i++) {
+      const x = sx(g.xs[i]), y = sy(g.ys[i] + g.cell);
+      if (x > W || y > H || x + cs < 0 || y + cs < 0) continue;
+      const c = show.cls[i];
+      if (c === CLS.NONE) none.rect(x, y, cs, cs);
+      else if (c === CLS.MARGINAL) marg[Math.min(2, Math.floor(((CV.goodMargin - show.margin[i]) / span) * 3))].rect(x, y, cs, cs);
+      if (show.jam[i]) jam.rect(x, y, cs, cs);
+      if (preview && c !== cov.cls[i]) (c > cov.cls[i] ? better : worse).rect(x + 1.5, y + 1.5, cs - 3, cs - 3);
+    }
+    marg.forEach((p, b) => { ctx.fillStyle = `rgba(${C.marginal},${0.08 + b * 0.09})`; ctx.fill(p); });
+    ctx.fillStyle = C.gapFill; ctx.fill(none);
+    // Anchor the hatches to the map, not the screen, so they do not crawl while panning.
+    const hx = ((ox % 8) + 8) % 8, hy = ((oy % 8) + 8) % 8;
+    for (const [pat, path] of [[hatch, none], [crossHatch, jam]]) {
+      ctx.save(); ctx.clip(path); ctx.translate(hx, hy); ctx.fillStyle = pat; ctx.fillRect(-hx, -hy, W + 8, H + 8); ctx.restore();
+    }
+    // Deploy preview: cells that would get better (white) or worse (red).
+    ctx.lineWidth = 1; ctx.strokeStyle = C.better; ctx.stroke(better); ctx.strokeStyle = C.worse; ctx.stroke(worse);
+  }
+
+  function polygon(pts, close) {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(sx(p.x), sy(p.y)) : ctx.moveTo(sx(p.x), sy(p.y))));
+    if (close) ctx.closePath();
+  }
+  // Area of operations outline, and the polygon being drawn by the SET AO tool.
+  function aoLayer(sc) {
+    const d = sc.aoDraw;
+    if (sc.ao.length >= 3) {
+      polygon(sc.ao, true);
+      ctx.setLineDash(d ? [4, 4] : []); ctx.globalAlpha = d ? 0.5 : 1;
+      ctx.strokeStyle = C.casing; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.strokeStyle = C.path; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      if (!d) { const t = sc.ao.reduce((a, p) => (p.y > a.y || (p.y === a.y && p.x < a.x) ? p : a)); label('AO', sx(t.x) + 6, sy(t.y) + 10, C.path, 11, 'left', true); }
+    }
+    if (!d) return;
+    const pts = d.hover ? [...d.pts, d.hover] : d.pts;
+    if (pts.length) {
+      polygon(pts, false);
+      ctx.strokeStyle = C.casing; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.stroke();
+      if (pts.length >= 3) { ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(sx(pts[pts.length - 1].x), sy(pts[pts.length - 1].y)); ctx.lineTo(sx(pts[0].x), sy(pts[0].y)); ctx.stroke(); ctx.setLineDash([]); }
+    }
+    d.pts.forEach((p, i) => { ctx.fillStyle = C.halo; ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.rect(sx(p.x) - (i ? 3 : 5), sy(p.y) - (i ? 3 : 5), i ? 6 : 10, i ? 6 : 10); ctx.fill(); ctx.stroke(); });
+  }
+
+  // Jammers: hostile (red diamond) marker and the zone where they cost CV.jamDegrade dB or more.
+  function jammerLayer(sc) {
+    for (const j of sc.env.jammers) {
+      const px = Math.round(sx(j.x)), py = Math.round(sy(j.y));
+      ctx.strokeStyle = C.casing; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, jamRadius(j) * k, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = C.bad; ctx.lineWidth = 1.5; ctx.setLineDash([8, 5]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#3a0f0c'; ctx.strokeStyle = C.bad; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(px, py - 13); ctx.lineTo(px + 13, py); ctx.lineTo(px, py + 13); ctx.lineTo(px - 13, py); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#ffd9d5'; ctx.lineWidth = 1.4; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(-7 + px, py + 2); ctx.lineTo(px - 3, py - 3); ctx.lineTo(px, py + 3); ctx.lineTo(px + 3, py - 3); ctx.lineTo(px + 7, py + 2); ctx.stroke();
+      label(j.id, px + 17, py - 5, C.bad, 11, 'left', true);
+      label('JAMMER', px + 17, py + 8, C.bad, 9.5, 'left', true);
     }
   }
 
@@ -245,12 +298,6 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     }
   }
 
-  // Outline of the area the simulation plays in.
-  function sectorOutline() {
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1; ctx.setLineDash([10, 6]);
-    ctx.strokeRect(Math.round(sx(0)) + 0.5, Math.round(sy(S.h)) + 0.5, Math.round(S.w * k), Math.round(S.h * k)); ctx.setLineDash([]);
-  }
-
   // Management by exception: a healthy link is neutral, only weak (yellow) and lost (red) carry colour.
   const qColor = (m, path) => (m >= R.goodMargin ? (path ? C.path : C.link) : C.warn);
 
@@ -273,7 +320,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       for (let i = 1; i < p.ids.length; i++) {
         const a = sc.byId.get(p.ids[i - 1]), b = sc.byId.get(p.ids[i]);
         if (!a || !b) continue;
-        const l = linkBetween(a, b);
+        const l = linkBetween(a, b, sc.env);
         seg(...P(a), ...P(b), qColor(l.margin, true), p.sel ? 2.5 : 1.5, sc.meshPrimary ? [] : [7, 5], p.sel ? 1 : 0.85);
         if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin, true), 10, 'left', true);
       }
@@ -378,7 +425,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     backdrop(sc.layers.sat && satStatus() !== 'offline');
     if (sc.layers.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov);
     gridLayer();
-    sectorOutline();
+    aoLayer(sc);
+    jammerLayer(sc);
     linksLayer(sc);
     ordersLayer(sc);
     unitsLayer(sc);
@@ -393,7 +441,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   resize();
   return {
-    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag,
+    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds,
     toScreen: (x, y) => ({ x: sx(x), y: sy(y) }),
     scale: () => k, gridStep, zoom: () => k / kFit, satStatus,
   };

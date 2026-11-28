@@ -18,6 +18,7 @@
     <span class="lbl">SCENARIO</span>
     <button type="button" data-cond="starlinkOff" title="Starlink is down: all data runs over the radio mesh">STARLINK OFF</button>
     <button type="button" data-cond="gpsJam" class="caution" title="GPS is jammed: UAV positions are estimated from mesh signal strength">GPS JAMMED</button>
+    <button type="button" data-cond="jammer" class="caution" title="A ground jammer degrades reception around it">RF JAMMER</button>
     <button type="button" data-cond="stealth" title="Radio silence: no beacons, static nodes report only every 5 s">STEALTH</button>
   </span>
   <span id="utc"></span>
@@ -25,12 +26,13 @@
 
 <aside id="side">
   <nav id="menu">
-    <button type="button" id="btnDeploy" class="primary">DEPLOY <kbd>D</kbd></button>
-    <span class="grow"></span>
-    <span class="lbl">LAYERS</span>
-    <button type="button" data-layer="cov">COV</button>
+    <button type="button" id="btnDeploy" class="primary" title="Send a unit to a point on the map">DEPLOY <kbd>D</kbd></button>
+    <button type="button" id="btnAo" title="Draw the area of operations that coverage is measured in">SET AO <kbd>A</kbd></button>
+    <span class="brk"></span>
+    <span class="lbl">SHOW</span>
+    <button type="button" data-layer="cov" title="Coverage shading">COVERAGE</button>
     <button type="button" data-layer="links">LINKS</button>
-    <button type="button" data-layer="sat" title="Satellite imagery (needs internet); off = plain grid map">SAT</button>
+    <button type="button" data-layer="sat" title="Satellite imagery (needs internet); off = plain grid map">SATELLITE</button>
   </nav>
   <div id="unitsHead"></div>
   <ul id="units"></ul>
@@ -40,6 +42,8 @@
   <div id="mapwrap">
     <canvas id="map"></canvas>
     <div id="covstat" class="ov"></div>
+    <div id="covHelp" class="ov" hidden></div>
+    <div id="toolHint" class="ov" hidden><b>SET AO</b><span>CLICK: ADD POINT</span><span>ENTER, DOUBLE-CLICK OR FIRST POINT: CLOSE</span><span>BACKSPACE: UNDO</span><span>ESC: CANCEL</span></div>
     <div id="simmark" class="ov">SIMULATED DATA</div>
     <div id="zoom" class="ov">
       <button type="button" data-zoom="in" title="Zoom in">+</button>
@@ -49,9 +53,9 @@
     <div id="cursor" class="ov"></div>
     <div id="attrib"></div>
     <div id="legend" class="ov">
-      <span><i class="sw c1"></i>COVERED</span>
-      <span><i class="sw c2"></i>REDUNDANT</span>
-      <span><i class="sw gap"></i>GAP</span>
+      <span><i class="sw marg"></i>MARGINAL</span>
+      <span><i class="sw gap"></i>NO LINK</span>
+      <span><i class="sw jam"></i>JAMMED</span>
       <span><i class="ln"></i>LINK</span>
       <span><i class="ln warn"></i>WEAK</span>
       <span><i class="ln bad"></i>LOST</span>

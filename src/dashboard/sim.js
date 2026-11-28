@@ -4,7 +4,7 @@
 //   source.on(fn)              subscribe; fn(msg) is called for every inbound message
 //   source.start()             begin delivering messages
 //   source.send(msg)           outbound command, e.g. { typ:'WAYPOINT', dst, seq, lat, lon }
-//   source.setCondition(k, v)  'starlinkOff' | 'gpsJam' | 'stealth'  (boolean)
+//   source.setCondition(k, v)  'starlinkOff' | 'gpsJam' | 'jammer' | 'stealth'  (boolean)
 //   source.sim                 true only for the simulator
 //
 // Inbound messages (mirror the firmware packet types, docs/architecture.md section 1):
@@ -13,7 +13,7 @@
 //   { typ:'TX',   seq }             command left the ground station
 //   { typ:'ACK',  src, seq, rtt }   end-to-end acknowledgement
 //   { typ:'NACK', seq }             no ACK after retries
-import { SECTOR as S, RADIO as R, ROLES } from './config.js';
+import { SECTOR as S, RADIO as R, ROLES, JAMMERS } from './config.js';
 import { toGeo, toLocal } from './geo.js';
 import { routes, linkBetween } from './model.js';
 
@@ -40,7 +40,8 @@ export class SimSource {
   constructor() {
     this.sim = true;
     this.subs = [];
-    this.cond = { starlinkOff: true, gpsJam: false, stealth: false };
+    this.cond = { starlinkOff: true, gpsJam: false, jammer: false, stealth: false };
+    this.env = { jammers: [] };
     this.tickNo = 0;
     this.units = INIT.map((u) => ({
       ...u, seq: 0, up: true, target: null, wp: 0, turn: 0, orbit: 0, hdg: 0,
@@ -51,7 +52,10 @@ export class SimSource {
 
   on(fn) { this.subs.push(fn); }
   emit(msg) { for (const fn of this.subs) fn(msg); }
-  setCondition(k, v) { this.cond[k] = v; }
+  setCondition(k, v) {
+    this.cond[k] = v;
+    this.env = { jammers: this.cond.jammer || this.cond.gpsJam ? JAMMERS : [] };
+  }
   fail(id) { const u = this.byId(id); if (u) u.up = false; }   // test hook: power a node off
   byId(id) { return this.units.find((u) => u.id === id); }
 
@@ -70,7 +74,7 @@ export class SimSource {
 
   deliver(msg, attempt) {
     const u = this.byId(msg.dst);
-    const rt = u && u.up ? routes(this.units).get(u.id) : null;
+    const rt = u && u.up ? routes(this.units, this.env).get(u.id) : null;
     if (!rt) {
       if (attempt >= 2) { this.emit({ typ: 'NACK', seq: msg.seq }); return; }
       setTimeout(() => this.deliver(msg, attempt + 1), 2000);
@@ -125,7 +129,7 @@ export class SimSource {
       this.move(u);
       if (u.batt != null) u.batt = Math.max(0, u.batt - (u.role === 'UAV' ? 0.03 : u.role === 'BALLOON' ? 0.012 : 0.006));
     }
-    const rts = routes(this.units);
+    const rts = routes(this.units, this.env);
     for (const u of this.units) {
       if (!u.up) continue;
       const moving = u.v > 0.5;
@@ -137,12 +141,12 @@ export class SimSource {
       // Packet error rate per hop rises as the fade margin shrinks.
       let ok = 1;
       for (let i = 1; i < rt.path.length; i++) {
-        const m = linkBetween(this.byId(rt.path[i - 1]), this.byId(rt.path[i])).margin;
+        const m = linkBetween(this.byId(rt.path[i - 1]), this.byId(rt.path[i]), this.env).margin;
         ok *= 1 - Math.min(0.9, 0.003 + 0.5 * Math.exp(-m / 1.8));
       }
       if (hops && Math.random() > ok) continue;
 
-      const lastMargin = hops ? rt.lastRssi - R.sens : 40;
+      const lastMargin = hops ? rt.lastMargin : 40;
       let x = u.x, y = u.y, fix = 'GPS', epe = 5;
       if (this.cond.gpsJam && u.role === 'UAV') {   // mesh trilateration estimate
         epe = Math.round(rnd(90, 180));
