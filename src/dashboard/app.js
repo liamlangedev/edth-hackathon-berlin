@@ -35,6 +35,7 @@ const st = {
   night: false,            // low-luminance display
   alarmsOpen: false,       // alarm list expanded beyond UI.alarmRows
   tone: false,             // tone on a new red alarm
+  tilesLocal: null,        // manifest of the local tile cache, if one is in use
 };
 let derived = { list: [], links: [], cov: null, paths: [], silent: true };
 // The jammer is part of the simulated scenario and independent of GPS jamming.
@@ -194,7 +195,9 @@ function evalAlarms(now) {
     // While the source is silent nothing is known to have cleared: hold unit and coverage alarms as they are.
     if (derived.silent && (unit || a.key === 'cov')) want.set(a.key, { sev: a.sev, text: a.text });
     // A caution on a unit that has since been lost is superseded by the LOST alarm, not "cleared".
-    else if (unit && unit[1] === 'deg' && st.units.get(unit[2])?.status === 'LOST') alarms.delete(a.key);
+    // Likewise a LOST alarm for a unit that turns out to be cut off behind a lost relay: it is
+    // still lost, now counted under the relay's alarm.
+    else if (unit && unit[1] !== 'ord' && st.units.get(unit[2])?.status === 'LOST') alarms.delete(a.key);
   }
   for (const [key, w] of want) {
     let a = alarms.get(key);
@@ -736,7 +739,9 @@ function renderCursor() {
   const w = cursorPx && map.toWorld(cursorPx.px, cursorPx.py);
   const pos = w ? mgrs(w.x, w.y) : '--- -- ---- ----';
   const sat = map.satStatus();
-  $('attrib').textContent = !st.layers.sat ? '' : sat === 'offline' ? 'IMAGERY OFFLINE — RETRYING' : IMAGERY.attribution;
+  $('attrib').textContent = !st.layers.sat ? '' : st.tilesLocal
+    ? `LOCAL TILES. ${IMAGERY.attribution.replace('Imagery ', '').replace('and the ', '')}`
+    : sat === 'offline' ? 'IMAGERY OFFLINE — RETRYING' : IMAGERY.attribution;
   const k = map.scale();
   const len = [10000, 5000, 2000, 1000, 500, 200, 100, 50].find((m) => m * k <= 130) || 50;
   const lbl = len >= 1000 ? `${len / 1000} KM` : `${len} M`;
@@ -883,6 +888,21 @@ window.addEventListener('keydown', (e) => {
   else if (PAN[e.key]) { e.preventDefault(); map.panBy(PAN[e.key][0] * 90, PAN[e.key][1] * 90); }
   else if (st.deploy && /^[1-9]$/.test(e.key)) { const u = deployables()[+e.key - 1]; if (u) setDeployUnit(u.id); }
 });
+
+// Imagery source: a local tile cache if tools/fetch_tiles.py has written one, else the online service.
+// With a cache present nothing is requested from outside. ?tiles=online forces the online service.
+(async () => {
+  let local = null;
+  if (params.get('tiles') !== 'online') {
+    try { const r = await fetch('tiles/manifest.json', { cache: 'no-store' }); if (r.ok) local = await r.json(); } catch { /* no cache */ }
+  }
+  if (local && Number.isInteger(local.minZoom) && Number.isInteger(local.maxZoom)) {
+    st.tilesLocal = local;
+    map.setTileSource({ url: IMAGERY.local, minZoom: local.minZoom, maxZoom: local.maxZoom });
+    log('SYS', `MAP: LOCAL TILE CACHE, ZOOM ${local.minZoom}\u2013${local.maxZoom}, NO ONLINE REQUESTS`);
+  } else map.setTileSource({ url: IMAGERY.url, minZoom: IMAGERY.minZoom, maxZoom: IMAGERY.maxZoom });
+  renderCursor();
+})();
 
 // ---------- start ----------
 $('sector').textContent = `${S.name}  ${mgrs(S.w / 2, S.h / 2).slice(0, 6)}`;

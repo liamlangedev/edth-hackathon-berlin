@@ -12,6 +12,7 @@ export const SECTOR = {
 // Base map imagery (online only; the grid map is the offline fallback).
 export const IMAGERY = {
   url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+  local: (z, x, y) => `tiles/${z}/${x}/${y}.jpg`,   // cache written by tools/fetch_tiles.py
   attribution: 'Imagery \u00a9 Esri, Maxar, Earthstar Geographics, and the GIS User Community',
   minZoom: 6, maxZoom: 18,
   dim: 0.48,                 // dark overlay so symbols and coverage stay legible

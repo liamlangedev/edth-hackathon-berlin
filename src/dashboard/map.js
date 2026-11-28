@@ -130,6 +130,10 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   const consumeDrag = () => { const d = dragged; dragged = false; return d; };
 
   // ---- satellite imagery (Web Mercator tiles warped onto the UTM-aligned view) ----
+  // Tile source: null until the app has decided between the local cache and the online service,
+  // so no request leaves the machine before that.
+  let tileSrc = null;
+  function setTileSource(src) { tileSrc = src; tiles.clear(); lastOk = lastFail = 0; queueRedraw(); }
   const tiles = new Map();
   let lastOk = 0, lastFail = 0, redrawQueued = false;
   const queueRedraw = () => { if (redrawQueued) return; redrawQueued = true; requestAnimationFrame(() => { redrawQueued = false; if (last) render(last); onView(); }); };
@@ -143,7 +147,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       const rec = t;
       rec.img.onload = () => { rec.ok = true; rec.fails = 0; lastOk = Date.now(); queueRedraw(); };
       rec.img.onerror = () => { rec.failed = true; rec.fails++; rec.retryAt = Date.now() + Math.min(60000, 1000 * 2 ** rec.fails); lastFail = Date.now(); queueRedraw(); };
-      rec.img.src = IMAGERY.url(z, x, y);
+      rec.img.src = tileSrc.url(z, x, y);
       tiles.set(key, t);
       if (tiles.size > 600) for (const k of tiles.keys()) { tiles.delete(k); if (tiles.size <= 450) break; }
     }
@@ -155,7 +159,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   function imageryLayer(night) {
     const mid = toGeo((W / 2 - ox) / k, S.h - (H / 2 - oy) / k);
-    const z = Math.max(IMAGERY.minZoom, Math.min(IMAGERY.maxZoom, Math.round(Math.log2(156543.03392 * Math.cos((mid.lat * Math.PI) / 180) * k))));
+    if (!tileSrc) return;
+    const z = Math.max(tileSrc.minZoom, Math.min(tileSrc.maxZoom, Math.round(Math.log2(156543.03392 * Math.cos((mid.lat * Math.PI) / 180) * k))));
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, drawn = 0;
     for (const [px, py] of [[0, 0], [W, 0], [0, H], [W, H]]) {
       const w = toWorld(px, py), g = toGeo(w.x, w.y);
@@ -166,7 +171,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       for (let tx = Math.floor(x0); tx <= Math.floor(x1); tx++) {
         // Use the tile itself, or the nearest loaded ancestor while it is still loading.
         let t = getTile(z, tx, ty, true), d = 0;
-        while ((!t || !t.ok) && d < 4 && z - d > IMAGERY.minZoom) { d++; t = getTile(z - d, tx >> d, ty >> d, false); }
+        while ((!t || !t.ok) && d < 4 && z - d > tileSrc.minZoom) { d++; t = getTile(z - d, tx >> d, ty >> d, false); }
         if (!t || !t.ok) continue;
         drawn++;
         const [ax, ay] = tileScreen(tx, ty, z), [bx, by] = tileScreen(tx + 1, ty, z), [cx, cy] = tileScreen(tx, ty + 1, z);
@@ -577,7 +582,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   resize();
   return {
-    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds,
+    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds, setTileSource,
     toScreen: (x, y) => ({ x: sx(x), y: sy(y) }),
     scale: () => k, gridStep, zoom: () => k / kFit, satStatus,
     debugPlaced: () => placed.map((p) => ({ id: p.u.id, x: p.x, y: p.y, fan: p.fan })),
