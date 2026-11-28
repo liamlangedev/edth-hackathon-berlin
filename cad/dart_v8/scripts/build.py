@@ -50,14 +50,14 @@ def pocket(x0, yc, zs, rails, wedge=None):
     wedge = (xw0, xl): Keil fuellt x in [xw0, x0], Lippen (Hinterschnitt) bei x in [xl, xw0]."""
     feats = []
     zlo, zhi = zs - 21.5, zs + 10.7
+    def chamfered(xa, xb, ya, yb, zb, zt):
+        # Unterkante faellt mit 45 Grad zur Wand hin ab -> druckbar ohne Stuetzen
+        poly = Polygon([(xa, zb), (xb, zb - (xb - xa)), (xb, zt), (xa, zt)])
+        return plate_xz(poly, ya, yb - ya)
     for (ya, yb, xa, xb) in rails:
-        if xa < x0:   # Verlaengerung hinter den Servo nur auf Keilhoehe (sonst im Einbauweg anderer Servos)
-            feats.append(box(xa, min(xb, x0), ya, yb, zs - 16.8, zhi))
-            if xb > x0: feats.append(box(x0, xb, ya, yb, zlo, zhi))
-        else:
-            feats.append(box(xa, xb, ya, yb, zlo, zhi))
-    for (za, zb) in ((zlo, zs - 17.0), (zs + 6.2, zhi)):
-        feats.append(box(x0 + 18.5, 25.5, yc - 6.1, yc + 6.1, za, zb))   # Anschlag fuer Laschen
+        feats.append(chamfered(xa, xb, ya, yb, zlo, zhi))
+    feats.append(chamfered(x0 + 18.5, 25.5, yc - 6.1, yc + 6.1, zlo, zs - 17.0))   # unterer Laschen-Anschlag
+    feats.append(box(x0 + 18.5, 25.5, yc - 6.1, yc + 6.1, zs + 6.2, zhi))         # oberer Laschen-Anschlag
     extra = []
     if wedge:
         xw0, xl, mode = wedge
@@ -165,7 +165,7 @@ for n, (phi, yc, x0, zs, rl, wedge) in SERVOS.items():
     refs[f'ref_servo_{n}'] = rotz(sg90(x0, yc, zs), phi)
     if extra: clips[n] = rotz(extra[0], phi)
     if len(extra) > 1: holes.append(rotz(extra[1], phi))
-tail = U([tail, I(U(feats_all), cylz(26.8, 230, 305))])
+tail = U([tail, I(U(feats_all), cylz(26.8, 216, 305))])
 tail = D(tail, holes + windows(215.0) + [cylz(2.2, 316, 330, cx=4, cy=4)])
 seat = tube(16, 17.5, 320, 322)   # Sitz fuer Auswurffeder ca. Ø 30-32 mm
 eye = D(box(19.5, 23.3, -2.5, 2.5, 320, 326), [box(20.5, 22.3, -3, 3, 319, 323.5)])
@@ -194,7 +194,7 @@ def jslot(theta_end):
 HT = 358.0
 hood = U([tube(RI, 27.6, 305.0, HT), cylz(27.6, HT - 1.6, HT)])
 hood = D(hood, [cylz(2.0, HT - 3, HT + 2, cx=4, cy=4)])
-fair = D(box(10, 18, -3, 3, HT, HT + 6), [box(12, 16, -4, 4, HT - 0.5, HT + 3.5)])
+fair = D(box(27.0, 33.5, -4, 4, HT - 5, HT), [cylz(1.75, HT - 6, HT + 1, cx=30.8, cy=0)])   # Seil-Lasche seitlich, buendig mit Deckel
 tongue_h = plate_yz(sbox(-6, 248, 12, 309).difference(jslot(120)), 32.0, 2.0)
 bridge = hull([(x, y, z) for y in (-6, 12) for (x, z) in ((26.4, 305), (26.4, 320), (34, 305), (34, 309))])
 hood = U([hood, rotz(U([fair, tongue_h, bridge]), 225)])
@@ -208,8 +208,8 @@ parts['08_ballon_kupplung'] = rotz(plate_yz(bt, 34.5, 2.0), 225)
 pt = []
 for i, cl in enumerate((0.05, 0.10, 0.15)):
     hb = D(cylz(5, 0, 4, cx=14 * i), [trimesh.creation.extrude_polygon(affinity.translate(spline_poly(cl=cl), 14 * i, 0), 4.2)])
-    pt += [hb] + [box(14 * i - 3.5 + 2.6 * j, 14 * i - 2.0 + 2.6 * j, 5.5, 7.5, 0, 1.2) for j in range(i + 1)]
-pt += [box(4, 10, -1, 1, 0, 1.2), box(18, 24, -1, 1, 0, 1.2)]
+    pt += [hb] + [box(14 * i - 3.5 + 2.6 * j, 14 * i - 2.0 + 2.6 * j, 3.5, 7.5, 0, 1.2) for j in range(i + 1)]
+pt += [box(4, 10, -1.5, 1.5, 0, 2.0), box(18, 24, -1.5, 1.5, 0, 2.0)]
 parts['09_passungstest_verzahnung'] = U(pt)
 
 # ---------------------------------------------------------------- Referenzteile (nicht drucken)

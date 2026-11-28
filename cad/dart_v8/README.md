@@ -80,3 +80,15 @@ Ohne Ballast ca. 295 g, Schwerpunkt 200 mm ab Nasenspitze. Druckpunkt 212 mm.
   Das Skript legt ein neues Design an und importiert alle Teile aus `step/` als einzelne Komponenten in Einbaulage.
   Die Kaufteile landen hell und halbtransparent in „Kaufteile (Referenz)", der Passungstest ist ausgeblendet.
   Der Ordner `step/` muss dafür neben `fusion/` liegen, sonst fragt das Skript nach dem Ordner.
+
+## Druckfertige Dateien (MK4S, 0,6-mm-Düse)
+Im Ordner `gcode_MK4S_06/` (Binär-G-Code, PrusaSlicer 2.7.2, Basis: eure MK4S-0,6-Einstellungen, PLA 220/60 °C):
+| Datei | Inhalt | Zeit | Filament |
+|---|---|---|---|
+| 09_passungstest_MK4S_06.bgcode | Passungstest, 0,2 mm, 100 % | ca. 5 min | 1 g |
+| platte_1_MK4S_06.bgcode | Heck mit Finnen, Keil, Auslöse-Scheibe, Ballon-Kupplung, Passungstest | ca. 3 h 35 min | ca. 104 g |
+| platte_2_MK4S_06.bgcode | Nase mit Stange, Elektronik-Bucht, Schirmhaube, Schlitten | ca. 5 h | ca. 144 g |
+Einstellungen: 0,2 mm Schicht, 3 Wände, 20 % Gyroid, Brim 6 mm (Platte 1) bzw. 8 mm (Platte 2), ohne Stützen.
+Schienen im Heck haben 45°-Fasen. Der Schirmfach-Boden (Ø 47 mm) wird als Brücke gedruckt, eine leicht hängende Unterseite ist innen unkritisch.
+Hinweis: Die Zahnung (25 Zähne, Ø 4,8 mm) ist mit der 0,6er Düse nur grob druckbar. Die Auslöse-Scheibe am besten zusätzlich mit 0,4er Düse drucken und vergleichen.
+Änderung gegenüber dem ersten v8-Stand: Die Seil-Öse sitzt jetzt seitlich bündig am Haubendeckel, damit die Haube kopfüber flach aufliegt.

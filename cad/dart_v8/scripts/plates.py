@@ -8,11 +8,14 @@ BED_X, BED_Y, BED_Z, RAND, ABST = 250.0, 210.0, 210.0, 5.0, 8.0
 XZ = np.array([[0,0,-1,0],[0,1,0,0],[1,0,0,0],[0,0,0,1]], float)   # lokale x-Achse -> z (nach oben)
 def orient(n):
     m = trimesh.load(f'out/{n}.stl')
+    m = trimesh.util.concatenate([x for x in m.split(only_watertight=False) if abs(x.volume) > 1.0])   # Splitter ohne Volumen weg
     if n.startswith(('01', '07')): m.apply_transform(RM(math.pi, [1, 0, 0]))           # kopfueber
     if n.startswith(('05', '06', '08')): m.apply_transform(RM(math.radians(-225), [0, 0, 1]))
     if n.startswith(('05', '06', '08')): m.apply_transform(XZ)                          # flach bzw. Scheibe unten
     if n.startswith('08'): m.apply_transform(RM(math.pi/2, [0, 0, 1]))
-    m.apply_translation(-m.bounds[0]); return m
+    m.apply_translation(-m.bounds[0])
+    m.update_faces(m.nondegenerate_faces(height=1e-4)); m.remove_unreferenced_vertices(); m.merge_vertices(digits_vertex=5)
+    return m
 NAME = {'01':'Nase + Stange','02':'Elektronik-Bucht','03':'Schlitten','04':'Heck + Finnen','05':'Keil','06':'Ausloese-Scheibe',
         '07':'Schirmhaube','08':'Ballon-Kupplung','09':'Passungstest'}
 idx = json.load(open('out/index.json'))
