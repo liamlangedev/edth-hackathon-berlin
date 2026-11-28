@@ -15,14 +15,16 @@
   <span id="hb" title="Time since the last message from the data source"></span>
   <span id="net"></span>
   <span class="grow"></span>
-    <button type="button" id="btnExport" aria-haspopup="true" aria-expanded="false" title="Download units, AO and coverage for other tools">EXPORT</button>
-    <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">FEED: OFF</button>
+  <span class="menuwrap">
+    <button type="button" id="btnExport" aria-haspopup="true" aria-expanded="false" title="Download units, AO and coverage for other tools, or feed them live to TAK">EXPORT</button>
     <div id="exportMenu" hidden>
       <button type="button" data-fmt="cot">CoT XML <span>TAK / ATAK</span></button>
       <button type="button" data-fmt="geojson">GeoJSON <span>GIS, web maps</span></button>
       <button type="button" data-fmt="kml">KML <span>Google Earth, ATAK</span></button>
+      <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">LIVE FEED: OFF</button>
     </div>
-  <button type="button" id="btnNight" aria-pressed="false" title="Night mode: low-luminance display (N)">NIGHT <kbd>N</kbd></button>
+  </span>
+  <button type="button" id="btnNight" aria-pressed="false" title="Night mode: low-luminance display (N)">NIGHT</button>
   <span id="utc"></span>
 </header>
 
@@ -105,13 +107,12 @@
     </div>
     <div id="deploy" hidden>
       <h2>DEPLOY</h2>
-      <div class="col"><div class="row"><i>UNIT</i><div class="chips" id="dpChips"></div></div></div>
+      <div class="col"><div class="chips" id="dpChips"></div></div>
       <div class="col">
         <div class="row"><i><label for="dpMgrs">TO</label></i><span><input id="dpMgrs" type="text" placeholder="MGRS OR CLICK MAP" autocomplete="off" spellcheck="false" title="Type an MGRS reference (digits alone mean this grid square), Enter sets it. Arrow up / down changes the unit."> <button type="button" id="dpSuggest" title="Propose the position inside the AO that gives this unit the most coverage">SUGGEST</button></span></div>
-        <div class="row"><i></i><span id="dpNote"></span></div>
-        <div class="row"><i>DIST</i><span id="dpDist"></span></div>
-        <div class="row"><i>COV</i><span id="dpCov"></span></div>
+        <div class="row"><i id="dpCovLbl">COV</i><span id="dpCov"></span></div>
         <div class="row"><i>LINK</i><span id="dpLink"></span></div>
+        <div class="row"><i>DIST</i><span><span id="dpDist"></span> <span id="dpNote"></span></span></div>
       </div>
       <div class="act">
         <button type="button" id="dpArm" class="arm" hidden>ARM</button>

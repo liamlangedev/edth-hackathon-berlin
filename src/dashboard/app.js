@@ -376,8 +376,10 @@ function renderTop() {
   const al = sortedAlarms(), unack = al.filter((a) => !a.acked);
   let h = derived.silent ? '<span>UNITS <b>NO DATA</b></span>' : `<span>UNITS <b class="${up < l.length ? 'bad' : ''}">${up}/${l.length} ONLINE</b></span>`;
   if (al.length) h += `<span>ALARMS <b class="${unack.length ? (unack.some((a) => a.sev === 'bad') ? 'bad' : 'warn') : ''}">${unack.length ? `${unack.length} UNACK` : `${al.length} ACKED`}</b></span>`;
-  if (source.sim) h += `<span>UAV LINK VIA <b>${st.cond.starlinkOff ? 'MESH' : 'STARLINK, MESH ON STANDBY'}</b></span>`;
-  if (st.cond.stealth) h += '<span>BEACONS <b>OFF, REPORTS EVERY 5 S</b></span>';
+  if (source.sim) h += `<span>UAV LINK <b>${st.cond.starlinkOff ? 'MESH' : 'STARLINK (MESH STANDBY)'}</b></span>`;
+  if (st.cond.stealth) h += '<span>BEACONS <b>OFF</b></span>';
+  // The live feed is only mentioned while it is switched on.
+  if (feed.on) h += `<span>FEED <b class="${feed.state && feed.state !== 'up' ? 'warn' : ''}">${!feed.state ? '\u2026' : feed.state === 'up' ? 'UP' : feed.state === 'unreachable' ? 'NO BRIDGE' : 'ERROR'}</b></span>`;
   setHtml($('net'), h);
   const d = new Date();
   setHtml($('utc'), `${dtg(d)}<span>:${z2(d.getUTCSeconds())}</span>`);
@@ -840,8 +842,8 @@ function previewCoverage() {
   const before = derived.plan || derived.cov;
   if (ROLES[u.role].relay && before) {
     d.cov = coverage(moved, st.grid, env());
-    const dc = linked(d.cov) - linked(before), dp = d.cov.pct - before.pct, s = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
-    d.delta = d.route ? `${s(dc)} CELLS / ${s(dp)}%` : 'NO LINK HERE';
+    const dc = linked(d.cov) - linked(before), s = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
+    d.delta = d.route ? `${s(dc)} CELLS` : 'NO LINK HERE';
   }
 }
 // Why this order needs a deliberate second step (ARM), or ''. Small changes do not ask for it.
@@ -867,7 +869,8 @@ function renderDeploy() {
   const chips = $('dpChips');
   if (chips._ids !== ids) {
     const had = document.activeElement?.dataset?.unit;
-    chips.innerHTML = list.map((x, i) => `<button type="button" data-unit="${esc(x.id)}" class="${mark(x) === 'ORD' ? 'ord' : mark(x) ? 'off' : ''}" title="${mark(x) === 'ORD' ? 'Has an order in flight' : mark(x) === 'LOST' ? 'Lost' : mark(x) ? 'No data' : ''}"><sup>${i + 1}</sup><span>${esc(x.id)}</span>${mark(x) ? `<em>${mark(x)}</em>` : ''}</button>`).join('');
+    const GLYPH = { ORD: '\u2192', LOST: '\u2715', 'N/D': '?' };
+    chips.innerHTML = list.map((x, i) => `<button type="button" data-unit="${esc(x.id)}" class="${mark(x) === 'ORD' ? 'ord' : mark(x) ? 'off' : ''}" title="${esc(x.id)} (key ${i + 1})${mark(x) === 'ORD' ? ', has an order in flight' : mark(x) === 'LOST' ? ', lost' : mark(x) ? ', no data' : ''}"><span>${esc(x.id)}</span>${mark(x) ? `<em>${GLYPH[mark(x)]}</em>` : ''}</button>`).join('');
     chips._ids = ids;
     if (had) chips.querySelector(`[data-unit="${had}"]`)?.focus();
   }
@@ -879,7 +882,7 @@ function renderDeploy() {
     const m = Math.hypot(pt.x - u.x, pt.y - u.y), brg = (Math.atan2(pt.x - u.x, pt.y - u.y) * 180 / Math.PI + 360) % 360;
     dist = `${(m / 1000).toFixed(1)} km  BRG ${String(Math.round(brg)).padStart(3, '0')}° GRID`;
     if (d.cov && cur) {
-      cov = `${derived.plan ? 'PLAN ' : ''}${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  <b class="${linked(d.cov) < linked(cur) ? 'bad' : ''}">${esc(d.delta)}</b>`;
+      cov = `${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  <b class="${linked(d.cov) < linked(cur) ? 'bad' : ''}">${esc(d.delta)}</b>`;
     } else cov = `<span class="dim">${ROLES[u.role].relay ? 'NOT RATED' : 'NO CHANGE (END NODE)'}</span>`;
     const r = d.route;
     if (derived.silent) link = '<b class="bad">PICTURE NOT CURRENT — NO PREDICTION</b>';
@@ -887,10 +890,11 @@ function renderDeploy() {
     else if (!r) link = '<b class="bad">NO LINK AT POSITION</b>';
     else {
       const weak = r.lastMargin < R.goodMargin;
-      link = `VIA ${esc(r.path[r.path.length - 2])}  ${Math.round(r.lastRssi)} dBm  <b class="${weak ? 'warn' : ''}">${weak ? 'MARGINAL' : 'OK'}</b>  ${r.path.length - 1} HOP`;
+      link = `${esc(r.path[r.path.length - 2])}  ${Math.round(r.lastRssi)} dBm  <b class="${weak ? 'warn' : ''}">${weak ? 'MARGINAL' : 'OK'}</b>  ${r.path.length - 1} HOP`;
     }
   }
   setHtml($('dpDist'), dist); setHtml($('dpCov'), cov); setHtml($('dpLink'), link);
+  $('dpCovLbl').textContent = derived.plan ? 'PLAN' : 'COV';
   // Normal order: SEND with a read-back. Risky order: ARM first (separate control, key A), then SEND.
   const ready = !!(u && d.pt), risk = ready ? deployRisk(d) : '';
   if (d.armed && d.armedFor !== risk) d.armed = false;
@@ -899,7 +903,7 @@ function renderDeploy() {
   arm.setAttribute('aria-pressed', String(d.armed));
   setHtml(arm, `${d.armed ? 'ARMED' : 'ARM'} <kbd>A</kbd> ${esc(risk)}`);
   send.disabled = !ready || (!!risk && !d.armed);
-  send.textContent = !ready ? 'SEND' : old ? `${u.id} REPLACES ORDER → ${gridRef(d.pt.x, d.pt.y)}` : `SEND — ${u.id} → ${mgrs(d.pt.x, d.pt.y)}`;
+  send.textContent = !ready ? 'SEND' : old ? `REPLACES ORDER → ${gridRef(d.pt.x, d.pt.y)}` : `SEND — ${u.id} → ${mgrs(d.pt.x, d.pt.y)}`;
 }
 
 // Put a WAYPOINT on the air and track it as an order.
@@ -1004,7 +1008,7 @@ function exportAs(fmt) {
 }
 function showExport(on) { $('exportMenu').hidden = !on; $('btnExport').setAttribute('aria-expanded', String(on)); }
 $('btnExport').addEventListener('click', () => showExport($('exportMenu').hidden));
-$('exportMenu').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { exportAs(b.dataset.fmt); showExport(false); $('btnExport').focus(); } });
+$('exportMenu').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.fmt) { exportAs(b.dataset.fmt); showExport(false); $('btnExport').focus(); } });
 document.addEventListener('pointerdown', (e) => { if (!$('exportMenu').hidden && !e.target.closest('#exportMenu, #btnExport')) showExport(false); });
 
 // FEED: post the picture to the local bridge once a second; it relays CoT to TAK and serves GeoJSON.
@@ -1050,7 +1054,7 @@ function setFeed(on) {
 // The button itself says what the feed is doing.
 function syncFeedBtn() {
   const b = $('btnFeed'), blocked = source.sim && !params.get('simfeed');
-  b.textContent = blocked ? 'FEED: BLOCKED (SIM)' : !feed.on ? 'FEED: OFF' : !feed.state ? 'FEED: \u2026' : feed.state === 'up' ? 'FEED: UP' : feed.state === 'unreachable' ? 'FEED: NO BRIDGE' : 'FEED: ERROR';
+  b.textContent = `LIVE FEED: ${blocked ? 'BLOCKED (SIMULATED DATA)' : !feed.on ? 'OFF' : !feed.state ? '\u2026' : feed.state === 'up' ? 'UP' : feed.state === 'unreachable' ? 'NO BRIDGE' : 'ERROR'}`;
   b.setAttribute('aria-pressed', String(feed.on));
   b.classList.toggle('down', feed.on && !!feed.state && feed.state !== 'up');
   b.classList.toggle('blocked', blocked);
@@ -1279,7 +1283,7 @@ window.addEventListener('keydown', (e) => {
 })();
 
 // ---------- start ----------
-$('sector').textContent = `${S.name}  ${mgrs(S.w / 2, S.h / 2).slice(0, 6)}`;
+$('sector').textContent = `${S.name.replace(/^SECTOR /, '')}  ${mgrs(S.w / 2, S.h / 2).slice(0, 6)}`;
 loadAo();
 started = true;
 renderCursor();
