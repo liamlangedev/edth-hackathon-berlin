@@ -24,7 +24,8 @@ const st = {
   t0: Date.now(),
 };
 let derived = { list: [], links: [], cov: coverage([]), paths: [] };
-const map = createMap($('map'));
+let cursorPx = null, started = false;
+const map = createMap($('map'), { onView: () => { if (started) renderCursor(); } });
 
 // ---------- store ----------
 function onMsg(m) {
@@ -256,19 +257,29 @@ function confirmDeploy() {
 
 // ---------- input ----------
 const mapEl = $('map');
+// POS readout (live grid reference under the cursor), grid step and a scale bar that tracks zoom.
+function renderCursor() {
+  const w = cursorPx && map.toWorld(cursorPx.px, cursorPx.py);
+  const pos = w && inSector(w.x, w.y) ? gridRef(w.x, w.y) : '-- ---- ----';
+  const k = map.scale();
+  const len = [10000, 5000, 2000, 1000, 500, 200, 100, 50].find((m) => m * k <= 130) || 50;
+  const lbl = len >= 1000 ? `${len / 1000} KM` : `${len} M`;
+  $('cursor').innerHTML = `<span><i>POS</i>${pos}</span><span><i>GRID</i>${map.gridStep() === 100 ? '100 M' : '1 KM'}</span><span class="scale"><b style="width:${Math.round(len * k)}px"></b>${lbl}</span>`;
+}
 const evPt = (e) => { const r = mapEl.getBoundingClientRect(); return { px: e.clientX - r.left, py: e.clientY - r.top }; };
 
 mapEl.addEventListener('mousemove', (e) => {
   const { px, py } = evPt(e), w = map.toWorld(px, py);
   const inside = inSector(w.x, w.y);
-  $('cursor').innerHTML = `<span><i>POS</i>${inside ? gridRef(w.x, w.y) : '-- ---- ----'}</span><span><i>GRID</i>1 KM</span>`;
+  cursorPx = { px, py }; renderCursor();
   if (st.deploy && !st.deploy.pt) {
     st.deploy.hover = inside ? w : null;
     previewCoverage(); renderDeploy(); drawMap();
   }
 });
-mapEl.addEventListener('mouseleave', () => { if (st.deploy && st.deploy.hover) { st.deploy.hover = null; previewCoverage(); renderDeploy(); drawMap(); } });
+mapEl.addEventListener('mouseleave', () => { cursorPx = null; renderCursor(); if (st.deploy && st.deploy.hover) { st.deploy.hover = null; previewCoverage(); renderDeploy(); drawMap(); } });
 mapEl.addEventListener('click', (e) => {
+  if (map.consumeDrag()) return;   // end of a pan
   const { px, py } = evPt(e), w = map.toWorld(px, py);
   const hit = map.pick(px, py, derived.list);
   if (st.deploy) {
@@ -276,6 +287,7 @@ mapEl.addEventListener('click', (e) => {
     else if (inSector(w.x, w.y)) { st.deploy.pt = w; st.deploy.hover = null; }
   } else st.sel = hit ? hit.id : null;
   refresh();
+  document.querySelector('#units li.sel')?.scrollIntoView({ block: 'nearest' });
 });
 mapEl.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -284,11 +296,14 @@ mapEl.addEventListener('contextmenu', (e) => {
   if (st.deploy) { st.deploy.pt = w; st.deploy.hover = null; refresh(); } else startDeploy(w);
 });
 
+let lastRow = { id: null, t: 0 };
 $('units').addEventListener('pointerdown', (e) => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
-  const id = li.dataset.id;
-  if (st.deploy && ROLES[st.units.get(id).role].deployable) st.deploy.unitId = id;
-  st.sel = st.sel === id && !st.deploy ? null : id;
+  const id = li.dataset.id, u = st.units.get(id), now = performance.now();
+  if (st.deploy && ROLES[u.role].deployable) st.deploy.unitId = id;
+  st.sel = id;
+  if (lastRow.id === id && now - lastRow.t < 400) map.centerOn(u.x, u.y);   // double-click: centre map on unit
+  lastRow = { id, t: now };
   refresh();
 });
 $('deploy').addEventListener('pointerdown', (e) => {
@@ -296,6 +311,10 @@ $('deploy').addEventListener('pointerdown', (e) => {
   if (b.dataset.unit) { st.deploy.unitId = b.dataset.unit; refresh(); }
   else if (b.dataset.act === 'confirm') confirmDeploy();
   else if (b.dataset.act === 'cancel') cancelDeploy();
+});
+$('zoom').addEventListener('click', (e) => {
+  const z = e.target.closest('button')?.dataset.zoom;
+  if (z === 'in') map.zoomBy(1.6); else if (z === 'out') map.zoomBy(1 / 1.6); else if (z === 'fit') map.fit();
 });
 $('btnDeploy').addEventListener('click', () => (st.deploy ? cancelDeploy() : startDeploy()));
 
@@ -315,9 +334,14 @@ for (const b of document.querySelectorAll('[data-cond]')) {
   b.addEventListener('click', () => setCond(b.dataset.cond, !st.cond[b.dataset.cond]));
 }
 
+const PAN = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'd' || e.key === 'D') { st.deploy ? cancelDeploy() : startDeploy(); }
+  else if (e.key === 'f' || e.key === 'F') map.fit();
+  else if (e.key === '+' || e.key === '=') map.zoomBy(1.6);
+  else if (e.key === '-' || e.key === '_') map.zoomBy(1 / 1.6);
+  else if (PAN[e.key]) { e.preventDefault(); map.panBy(PAN[e.key][0] * 90, PAN[e.key][1] * 90); }
   else if (e.key === 'Escape') { if (st.deploy) cancelDeploy(); else { st.sel = null; refresh(); } }
   else if (e.key === 'Enter' && st.deploy) { e.preventDefault(); confirmDeploy(); }
   else if (st.deploy && /^[1-9]$/.test(e.key)) { const u = deployables()[+e.key - 1]; if (u) { st.deploy.unitId = u.id; refresh(); } }
@@ -325,7 +349,8 @@ window.addEventListener('keydown', (e) => {
 
 // ---------- start ----------
 $('sector').textContent = `${S.name}  ${S.gzd} ${S.sq}`;
-$('cursor').innerHTML = '<span><i>POS</i>-- ---- ----</span><span><i>GRID</i>1 KM</span>';
+started = true;
+renderCursor();
 if (!source.sim) {
   $('simmark').hidden = true;
   const t = $('srcTag'), b = document.createElement('button');
@@ -353,4 +378,4 @@ if (params.get('hook')) {
     if (go === 'confirm') setTimeout(confirmDeploy, 600);
   }, 2200);
 }
-window.__c2 = { st, source, derived: () => derived };
+window.__c2 = { st, source, map, derived: () => derived };

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mesh C2</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -39,6 +40,11 @@
     <canvas id="map"></canvas>
     <div id="covstat" class="ov"></div>
     <div id="simmark" class="ov">SIMULATED DATA</div>
+    <div id="zoom" class="ov">
+      <button type="button" data-zoom="in" title="Zoom in">+</button>
+      <button type="button" data-zoom="out" title="Zoom out">&minus;</button>
+      <button type="button" data-zoom="fit" title="Fit sector">FIT <kbd>F</kbd></button>
+    </div>
     <div id="cursor" class="ov"></div>
     <div id="legend" class="ov">
       <span><i class="sw c1"></i>COVERED</span>

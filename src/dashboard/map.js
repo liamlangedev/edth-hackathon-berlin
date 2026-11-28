@@ -3,10 +3,10 @@ import { SECTOR as S, RADIO as R, ROLES } from './config.js';
 import { covRadius, linkBetween } from './model.js';
 
 const C = {
-  bg: '#090c0d', sector: '#0d1214', grid: '#1b2529', gridMajor: '#26333a', gridText: '#5d6c70',
-  wood: '#101b16', water: '#1d3d50', road: '#333c40', town: '#4a555a', townText: '#566367',
-  cov1: 'rgba(96,150,170,0.10)', cov2: 'rgba(96,150,170,0.24)',
-  gapFill: 'rgba(214,72,60,0.07)', gapLine: 'rgba(214,72,60,0.42)',
+  bg: '#090c0d', sector: '#0d1214', grid: '#1b2529', gridMajor: '#2a383f', gridFine: '#141c1f', gridText: '#5d6c70', gridTextHi: '#8a999c',
+  wood: '#101b16', water: '#1d3d50', road: '#333c40', town: '#3d474b', townText: '#465256',
+  cov1: 'rgba(78,118,150,0.20)', cov2: 'rgba(64,176,168,0.25)', cov2Edge: 'rgba(110,220,205,0.28)',
+  gapFill: 'rgba(214,72,60,0.10)', gapLine: 'rgba(224,78,64,0.55)',
   gain: 'rgba(92,190,110,0.30)', lossC: 'rgba(214,72,60,0.30)',
   ok: '#58b368', warn: '#e0a030', bad: '#dc4c3f',
   frame: '#7cc4ea', frameFill: '#12303f', glyph: '#d4ecf8',
@@ -32,31 +32,94 @@ const TERRAIN = {
   towns: [['DORNE', 6.9, 5.5], ['HALVEK', 12.3, 5.0], ['ORSTA', 17.1, 6.4], ['BRENN', 6.3, 10.1], ['KALM', 17.0, 13.0]],
 };
 
-export function createMap(canvas) {
+// Screen padding kept free around the sector in the fitted view (gutters + overlays).
+const PAD = { l: 36, r: 12, t: 42, b: 54 };
+const GUT = { l: 30, b: 18 };   // grid-label gutters, always on screen
+
+export function createMap(canvas, { onView = () => {} } = {}) {
   const ctx = canvas.getContext('2d');
-  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, hatch = null, last = null;
+  // View: k = px per metre, (ox, oy) = screen position of the sector's NW corner.
+  let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, last = null;
 
   const sx = (x) => ox + x * k;
   const sy = (y) => oy + (S.h - y) * k;
   const toWorld = (px, py) => ({ x: (px - ox) / k, y: S.h - (py - oy) / k });
 
+  function fit() {
+    fitted = true;
+    k = kFit;
+    ox = PAD.l + (W - PAD.l - PAD.r - S.w * k) / 2;
+    oy = PAD.t + (H - PAD.t - PAD.b - S.h * k) / 2;
+    changed();
+  }
+  // Keep the viewport centre inside the sector so the map cannot be lost off screen.
+  function clamp() {
+    const c = toWorld(W / 2, H / 2);
+    const cx = Math.max(0, Math.min(S.w, c.x)), cy = Math.max(0, Math.min(S.h, c.y));
+    ox += (c.x - cx) * k; oy -= (c.y - cy) * k;
+  }
+  function changed() { if (last) render(last); onView(); }
+  function panBy(dx, dy) { fitted = false; ox += dx; oy += dy; clamp(); changed(); }
+  function zoomAt(px, py, f) {
+    const w = toWorld(px, py);
+    const nk = Math.max(kFit * 0.5, Math.min(kFit * 16, k * f));
+    if (nk === k) return;
+    fitted = false; k = nk;
+    ox = px - w.x * k; oy = py - (S.h - w.y) * k;
+    clamp(); changed();
+  }
+  function zoomBy(f) { zoomAt((W + GUT.l) / 2, (H - GUT.b) / 2, f); }
+  function centerOn(x, y) { fitted = false; ox = (W + GUT.l) / 2 - x * k; oy = (H - GUT.b) / 2 - (S.h - y) * k; clamp(); changed(); }
+
   function resize() {
     const r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const c = W ? toWorld(W / 2, H / 2) : null;
     dpr = window.devicePixelRatio || 1;
     W = r.width; H = r.height;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    const padL = 30, padB = 50, padT = 44, padR = 10;
-    k = Math.min((W - padL - padR) / S.w, (H - padT - padB) / S.h);
-    ox = padL + (W - padL - padR - S.w * k) / 2;
-    oy = padT + (H - padT - padB - S.h * k) / 2;
+    kFit = Math.min((W - PAD.l - PAD.r) / S.w, (H - PAD.t - PAD.b) / S.h);
     const p = document.createElement('canvas'); p.width = p.height = 8 * dpr;
     const pc = p.getContext('2d'); pc.scale(dpr, dpr);
     pc.strokeStyle = C.gapLine; pc.lineWidth = 1;
     pc.beginPath(); pc.moveTo(-2, 10); pc.lineTo(10, -2); pc.moveTo(-2, 2); pc.lineTo(2, -2); pc.moveTo(6, 10); pc.lineTo(10, 6); pc.stroke();
     hatch = ctx.createPattern(p, 'repeat');
-    if (last) render(last);
+    if (fitted || !c) fit();
+    else { ox = W / 2 - c.x * k; oy = H / 2 - (S.h - c.y) * k; clamp(); changed(); }
   }
   new ResizeObserver(resize).observe(canvas);
+
+  // Pan (drag), zoom (wheel / pinch / double-click). A drag over 4 px is a pan, not a click.
+  let drag = null, dragged = false;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, ox, oy, moved: false };
+    dragged = false;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) <= 4) return;
+    drag.moved = true; dragged = true; fitted = false;
+    canvas.style.cursor = 'grabbing';
+    ox = drag.ox + dx; oy = drag.oy + dy; clamp(); changed();
+  });
+  const endDrag = () => { drag = null; canvas.style.cursor = ''; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    const dy = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+    zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0018)));
+  }, { passive: false });
+  canvas.addEventListener('dblclick', (e) => {
+    const r = canvas.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, e.shiftKey ? 0.5 : 2);
+  });
+  // True once after a pan, so the click that ends a drag is not taken as select/deploy.
+  const consumeDrag = () => { const d = dragged; dragged = false; return d; };
 
   const poly = (pts, close) => {
     ctx.beginPath();
@@ -64,8 +127,13 @@ export function createMap(canvas) {
     if (close) ctx.closePath();
   };
 
-  function label(txt, x, y, color, size = 11, align = 'left') {
+  function label(txt, x, y, color, size = 11, align = 'left', back = false) {
     ctx.font = `${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+    if (back) {
+      const w = ctx.measureText(txt).width;
+      ctx.fillStyle = 'rgba(9,12,13,0.86)'; ctx.fillRect(Math.round(x) - 3, Math.round(y - size / 2) - 2, Math.ceil(w) + 6, size + 3);
+      ctx.fillStyle = color; ctx.fillText(txt, x, y); return;
+    }
     ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.lineJoin = 'round';
     ctx.strokeText(txt, x, y); ctx.fillStyle = color; ctx.fillText(txt, x, y);
   }
@@ -90,11 +158,15 @@ export function createMap(canvas) {
         const i = r * cov.cols + c;
         const n = preview ? preview.cells[i] : cov.cells[i];
         const x = sx(c * S.cell), y = sy((r + 1) * S.cell);
+        if (x > W || y > H || x + cs < 0 || y + cs < 0) continue;
         if (n === 0) {
           ctx.fillStyle = C.gapFill; ctx.fillRect(x, y, cs, cs);
-          ctx.fillStyle = hatch; ctx.fillRect(x, y, cs, cs);
+          // Anchor the hatch to the map, not the screen, so it does not crawl while panning.
+          const hx = ((ox % 8) + 8) % 8, hy = ((oy % 8) + 8) % 8;
+          ctx.save(); ctx.translate(hx, hy); ctx.fillStyle = hatch; ctx.fillRect(x - hx, y - hy, cs, cs); ctx.restore();
         } else {
           ctx.fillStyle = n >= 2 ? C.cov2 : C.cov1; ctx.fillRect(x, y, cs, cs);
+          if (n >= 2) { ctx.fillStyle = C.cov2Edge; ctx.fillRect(x + cs / 2 - 1.5, y + cs / 2 - 1.5, 3, 3); }
         }
         if (preview) {   // cells that change state if the order is confirmed
           const was = cov.cells[i] > 0, will = n > 0;
@@ -104,33 +176,62 @@ export function createMap(canvas) {
     }
   }
 
+  // Grid: 1 km lines, plus 100 m lines when zoomed in. Lines stay inside the sector.
+  const gridStep = () => (k * 100 >= 30 ? 100 : 1000);
   function gridLayer() {
+    const step = gridStep();
+    const x0 = Math.round(sx(0)), x1 = Math.round(sx(S.w)), y0 = Math.round(sy(S.h)), y1 = Math.round(sy(0));
     ctx.lineWidth = 1;
-    const cols = S.w / S.cell, rows = S.h / S.cell;
-    for (let c = 0; c <= cols; c++) {
-      const x = Math.round(sx(c * S.cell)) + 0.5;
-      ctx.strokeStyle = c % 5 === 0 ? C.gridMajor : C.grid;
-      ctx.beginPath(); ctx.moveTo(x, sy(S.h)); ctx.lineTo(x, sy(0)); ctx.stroke();
+    const style = (m) => (m % 5000 === 0 ? C.gridMajor : m % 1000 === 0 ? (step === 100 ? C.gridMajor : C.grid) : C.gridFine);
+    for (let m = 0; m <= S.w; m += step) {
+      const x = Math.round(sx(m)) + 0.5; if (x < -1 || x > W + 1) continue;
+      ctx.strokeStyle = style(m); ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
     }
-    for (let r = 0; r <= rows; r++) {
-      const y = Math.round(sy(r * S.cell)) + 0.5;
-      ctx.strokeStyle = r % 5 === 0 ? C.gridMajor : C.grid;
-      ctx.beginPath(); ctx.moveTo(sx(0), y); ctx.lineTo(sx(S.w), y); ctx.stroke();
+    for (let m = 0; m <= S.h; m += step) {
+      const y = Math.round(sy(m)) + 0.5; if (y < -1 || y > H + 1) continue;
+      ctx.strokeStyle = style(m); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
     }
-    ctx.strokeStyle = '#3a4a51'; ctx.strokeRect(Math.round(sx(0)) + 0.5, Math.round(sy(S.h)) + 0.5, Math.round(S.w * k), Math.round(S.h * k));
-    ctx.font = `10px ${FONT}`; ctx.fillStyle = C.gridText; ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    for (let c = 0; c < cols; c++) ctx.fillText(String((S.e0 / 1000 + c) % 100).padStart(2, '0'), sx((c + 0.5) * S.cell), sy(0) + 11);
-    ctx.textAlign = 'right';
-    for (let r = 0; r < rows; r++) ctx.fillText(String((S.n0 / 1000 + r) % 100).padStart(2, '0'), sx(0) - 7, sy((r + 0.5) * S.cell));
+    ctx.strokeStyle = '#3a4a51'; ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0, y1 - y0);
   }
 
-  function townsLayer() {
+  // Grid labels live in fixed gutters (left, bottom) so they stay readable when panned or zoomed.
+  // 2 digits name a 1 km line, 3 digits a 100 m line.
+  function gutterLayer() {
+    const step = gridStep();
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, GUT.l, H); ctx.fillRect(0, H - GUT.b, W, GUT.b);
+    ctx.strokeStyle = C.gridMajor; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(GUT.l + 0.5, 0); ctx.lineTo(GUT.l + 0.5, H - GUT.b + 0.5); ctx.lineTo(W, H - GUT.b + 0.5); ctx.stroke();
+    const every = step === 100 ? 1 : k * 1000 >= 26 ? 1 : k * 1000 >= 13 ? 2 : 5;
+    const txt = (base, m) => {
+      const v = base + m;
+      return step === 100 ? String(Math.floor(v / 100) % 1000).padStart(3, '0') : String(Math.floor(v / 1000) % 100).padStart(2, '0');
+    };
+    ctx.font = `10px ${FONT}`; ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    for (let m = 0; m <= S.w; m += step * every) {
+      const x = sx(m); if (x < GUT.l + 10 || x > W - 8) continue;
+      ctx.fillStyle = m % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(S.e0, m), x, H - GUT.b / 2 + 1);
+    }
+    ctx.textAlign = 'right';
+    for (let m = 0; m <= S.h; m += step * every) {
+      const y = sy(m); if (y < 8 || y > H - GUT.b - 6) continue;
+      ctx.fillStyle = m % 1000 === 0 ? C.gridTextHi : C.gridText; ctx.fillText(txt(S.n0, m), GUT.l - 5, y);
+    }
+  }
+
+  // Town names give way to unit symbols and labels: try four placements, else drop the name.
+  function townsLayer(units) {
+    const boxes = units.map((u) => { const px = sx(u.x), py = sy(u.y); return [px - 20, py - 18, px + 84, py + 18]; });
+    ctx.font = `10px ${FONT}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     for (const [name, x, y] of TERRAIN.towns) {
-      const px = sx(x * 1000), py = sy(y * 1000);
+      const px = sx(x * 1000), py = sy(y * 1000), w = ctx.measureText(name).width;
       ctx.fillStyle = C.town; ctx.fillRect(px - 3, py - 3, 6, 6);
-      ctx.font = `10px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = C.townText; ctx.fillText(name, px + 7, py + 9);
+      for (const [dx, dy] of [[7, 9], [-w - 7, 9], [7, -9], [-w - 7, -9]]) {
+        const r = [px + dx, py + dy - 6, px + dx + w, py + dy + 6];
+        if (boxes.some((b) => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1])) continue;
+        ctx.fillStyle = C.townText; ctx.fillText(name, px + dx, py + dy);
+        break;
+      }
     }
   }
 
@@ -160,7 +261,7 @@ export function createMap(canvas) {
         ctx.setLineDash(solid ? [] : [7, 5]);
         ctx.beginPath(); ctx.moveTo(sx(a.x), sy(a.y)); ctx.lineTo(sx(b.x), sy(b.y)); ctx.stroke();
         ctx.setLineDash([]); ctx.globalAlpha = 1;
-        if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin), 10);
+        if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin), 10, 'left', true);
       }
     }
   }
@@ -224,9 +325,9 @@ export function createMap(canvas) {
         ctx.stroke();
       }
       const col = lost ? C.bad : u.status === 'DEGRADED' ? C.warn : C.text;
-      label(u.id, px + 17, py - 4, col, 11);
+      label(u.id, px + 18, py - 5, col, 11, 'left', true);
       const sub = lost ? 'LOST' : u.fix === 'MESH' ? `EST ±${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') ? `${u.alt}m` : '';
-      if (sub) label(sub, px + 17, py + 8, lost ? C.bad : C.gridText, 9.5);
+      if (sub) label(sub, px + 18, py + 8, lost ? C.bad : '#8b999c', 9.5, 'left', true);
     }
   }
 
@@ -248,7 +349,7 @@ export function createMap(canvas) {
       if (ROLES[u.role].relay) { ctx.beginPath(); ctx.arc(px, py, covRadius(u) * k, 0, Math.PI * 2); ctx.stroke(); }
       ctx.setLineDash([]);
       symbol(u, px, py, { planned: true });
-      label(`${u.id} PLAN`, px + 17, py - 4, C.accent, 11);
+      label(`${u.id} PLAN`, px + 18, py - 5, C.accent, 11, 'left', true);
     } else {
       ctx.strokeStyle = C.accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(px - 9, py); ctx.lineTo(px + 9, py); ctx.moveTo(px, py - 9); ctx.lineTo(px, py + 9); ctx.stroke();
@@ -263,10 +364,11 @@ export function createMap(canvas) {
     backdrop(sc.layers);
     if (sc.layers.cov) coverageLayer(sc.cov, sc.deploy && sc.deploy.cov);
     gridLayer();
-    if (sc.layers.terrain) townsLayer();
+    if (sc.layers.terrain) townsLayer(sc.units);
     linksLayer(sc);
     ordersLayer(sc);
     unitsLayer(sc);
+    gutterLayer();
   }
 
   function pick(px, py, units) {
@@ -276,5 +378,9 @@ export function createMap(canvas) {
   }
 
   resize();
-  return { render, toWorld, pick, resize, toScreen: (x, y) => ({ x: sx(x), y: sy(y) }) };
+  return {
+    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag,
+    toScreen: (x, y) => ({ x: sx(x), y: sy(y) }),
+    scale: () => k, gridStep, zoom: () => k / kFit,
+  };
 }
