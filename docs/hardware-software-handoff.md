@@ -23,13 +23,71 @@ Der Nutzer bestätigt, dass der letzte Commit des Hardwarebranches läuft. USB m
 
 Die ursprüngliche Neustartkennung und eine UTC-Entstehungszeit sind im geprüften Paketformat nicht vorhanden. Der Parser erhält daher für diese Angaben einen unbekannten Zustand. Die dokumentierte Beispielausgabe beschreibt Laufzeit. Für eine echte Sensoransicht muss eine tatsächlich angeschlossene Messquelle mit ihrer Einheit vorliegen.
 
-### Noch vom Hardware-Verantwortlichen gebraucht
+## Eigenständiges Arbeitspaket für Hardware/Embedded
 
-- [ ] Benennen, welche Sensoren tatsächlich verfügbar und angeschlossen sind. Ein vorhandenes Gerät mit Messgröße und Einheit ist ausreichend für den ersten Sensoranschluss.
-- [ ] Bei Änderungen des laufenden Firmwarestands Commit oder Ausgabeänderung mitteilen.
-- [ ] Falls der Softwareteil den Empfänger nicht selbst erreichen kann, wenige echte Ausgabezeilen kopieren. Das ermöglicht den Parserabgleich während die Geräte anderweitig verwendet werden.
+**Ziel:** Einen vorhandenen batteriebetriebenen Sensoraufbau so fertigstellen, dass ein zweites Teammitglied ihn für einen zivilen lokalen Sensorversuch starten, seinen Zustand verstehen und echte Messwerte im Laptopprotokoll wiederfinden kann. Der Verantwortliche übernimmt diesen Aufbau vom vorhandenen Sender-/Empfängerstand bis zur vorführbaren Übergabe.
 
-Zusätzliche Zellen sind als mögliche Beschaffung genannt. Zelltyp, Spannung, Kapazität und vorgesehene Zuordnung sind noch offen. Der Hardware-Verantwortliche prüft die Versorgung anhand der tatsächlich verwendeten Komponenten.
+Die folgenden Aufgaben sind ein vorgeschlagener Arbeitsumfang aus der Nutzeranforderung nach einer Batterie je Station und echten Sensordaten. Verfügbare Boards, Sensoren und Zelltypen bestimmen die tatsächlich mögliche Stückzahl. Jede Aufgabe erhält ihren gemessenen oder noch offenen Stand.
+
+### 1. Bestand und Versorgung je Station fertigstellen
+
+- [ ] Vorhandene Boards und angeschlossene Sensoren mit einer Stationsbezeichnung zuordnen.
+- [ ] Für jede tatsächlich vorgesehene Station die eigene Batterieversorgung anhand der eingesetzten Komponenten fertigstellen und prüfen.
+- [ ] Zu jeder Station verwendete Versorgung und beobachtetes Startverhalten notieren. Zelltyp und tatsächliche Kapazitätsangabe aufnehmen, sobald bekannt.
+
+**Ergebnis:** Die vorhandenen Stationen starten selbstständig und geben nach dem Wechsel von USB auf Batterie weiterhin den vorgesehenen Zustand aus. Ein zweites Teammitglied kann Versorgung und Einschalten anhand des Aufbaus nachvollziehen. Die Zahl fertiggestellter Stationen steht ausdrücklich im Bericht.
+
+### 2. Einen echten Messkanal durchgängig liefern
+
+- [ ] Einen tatsächlich vorhandenen Sensor mit einer verständlichen Messgröße auswählen und anschließen.
+- [ ] In der Ausgabe Messgröße, Einheit, Stationszuordnung und tatsächlich verfügbare Zeitbasis dokumentieren. Der Softwareteil übernimmt die Übersetzung in seinen Ereignisvertrag.
+- [ ] Einen ungefährlichen, zur Messgröße passenden Einfluss demonstrieren und die dabei tatsächlich ausgegebenen Werte festhalten.
+
+**Ergebnis:** Eine Person kann eine physische Messquelle benennen und dieselben Werte am Empfänger wiederfinden. Ist kein Sensor vorhanden, steht das als konkrete Bestandslücke im Bericht. Die vorhandene Laufzeitausgabe trägt ihre entsprechende Bedeutung.
+
+### 3. Fehlerverhalten nachvollziehbar machen
+
+- [ ] Start des Senders, Start des Empfängers und einen Neustart jeweils beobachten und die tatsächlich verfügbaren Statusmeldungen festhalten.
+- [ ] Bei einem fehlenden oder nicht lesbaren Sensor den Ausgang der Messung prüfen. Eine Fehleranzeige im Datenpfad darf keinen erfolgreichen aktuellen Messwert vortäuschen.
+- [ ] Für einen absichtlich unterbrochenen Versuch die Pause und Wiederaufnahme dokumentieren, damit Software- und Geräteverhalten gemeinsam geprüft werden können.
+
+**Ergebnis:** Die Software kennt die dokumentierten Ausgaben für Start, gültige Daten und vorhandene Fehlerfälle. Jeder Fall hat einen Beleg oder ist ausdrücklich als noch ungeprüft bezeichnet.
+
+### 4. Batterielauf belegen
+
+- [ ] Mit dem Team die für den nächsten Sensorversuch benötigte Betriebsdauer festhalten.
+- [ ] Einen Lauf mit der tatsächlich vorgesehenen Versorgung beginnen und Beginn, beobachtete Unterbrechungen sowie Ende protokollieren.
+- [ ] Bei kurzer verfügbarer Beobachtungszeit die gemessene Dauer angeben. Eine längere Laufzeitabschätzung erhält ihre Annahmen und ihren eigenen Nachweisstand.
+
+**Ergebnis:** Für den nächsten Versuch ist bekannt, welche Station wie lange tatsächlich beobachtet wurde und welche Energieannahmen offen sind. Ein vorzeitig beendeter Versuch hat ein nachvollziehbares Ende.
+
+### 5. Mehrere vorhandene Exemplare unterscheidbar halten
+
+- [ ] Verwendete Kennungen und ihre sichtbare Zuordnung am Aufbau dokumentieren.
+- [ ] Bei gleichzeitig betriebenen vorhandenen Quellen prüfen, ob ihre Ausgaben eindeutig den Geräten zugeordnet werden können.
+- [ ] Nach einem Neustart die Zuordnung erneut prüfen und bekannte Grenzen der bisherigen Zählerausgabe an den Softwareteil melden.
+
+**Ergebnis:** Eine zweite Person kann Geräte und empfangene Datensätze richtig zuordnen. Eine reine Anzeige mehrerer IDs erhält keinen weitergehenden Nachweis über Netzgröße oder Funkweiterleitung.
+
+### 6. Build und Vorführung übergeben
+
+- [ ] Den vorgeführten Firmware-Commit und genaue verwendete Bibliotheks-/Boardpaketversionen dokumentieren.
+- [ ] Kurze Anleitung mit Einschalten, Empfänger öffnen, normaler Ausgabe, erkennbaren Fehlern und Ausschalten erstellen.
+- [ ] Ein zweites Teammitglied die Vorführung anhand dieser Anleitung starten lassen und nötige mündliche Hilfe festhalten.
+
+**Ergebnis:** Der Aufbau lässt sich vom zweiten Teammitglied starten. Eine Änderung der seriellen Ausgabe wird mit Commit und Beispiellog an den Softwareteil übergeben.
+
+### 7. Gemeinsame Datenabnahme abschließen
+
+- [ ] Mit dem Softwareteil einen realen Lauf in der Plattform speichern.
+- [ ] Quelle, Messgröße, Einheit, Versorgung, Laufbeginn und tatsächlich verwendeten Firmwarestand dem Lauf zuordnen.
+- [ ] Eine Empfangspause und das Wiedererscheinen echter Daten in Oberfläche und Rohprotokoll gemeinsam nachvollziehen.
+
+**Ergebnis:** Ein dokumentierter echter Sensorlauf ist in der Software wieder auffindbar und als Aufnahme abspielbar, sobald deren Replaypfad bereitsteht. Noch offene Plattformfunktionen erhalten ihren eigenen Verantwortlichen.
+
+**Reihenfolge:** Versorgung und echter Messkanal zuerst. Anschließend Fehlerverhalten und Batterielauf. Während der Beobachtungszeit können Anleitung und Buildinformationen ergänzt werden. Danach folgen Übernahme durch eine zweite Person und gemeinsame Datenabnahme.
+
+**Übergabepaket:** Firmware-Commit, kurze Startanleitung, tatsächlich vorhandene Stationen samt Versorgung/Sensorzuordnung, ein echter Logausschnitt und ein knapper Bericht über die beobachteten Fälle. Die bestehende direkte Verbindung ist die Ausgangsbasis. Der Stand weiterer Netzwerkfunktionen wird anhand tatsächlich vorhandener Implementierungen und eigener Nachweise angegeben.
 
 ## Aufteilung der Arbeit
 
