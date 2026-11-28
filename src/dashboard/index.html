@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesh C2</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <span class="brand">MESH C2</span>
+  <span id="sector"></span>
+  <span id="srcTag" class="tag">SIM</span>
+  <span id="net"></span>
+  <span class="grow"></span>
+  <span class="toggles">
+    <button type="button" data-cond="starlinkOff">STARLINK OFF</button>
+    <button type="button" data-cond="gpsJam">GPS JAMMED</button>
+    <button type="button" data-cond="stealth">STEALTH</button>
+  </span>
+  <span id="utc"></span>
+</header>
+
+<aside id="side">
+  <nav id="menu">
+    <button type="button" id="btnDeploy" class="primary">DEPLOY <kbd>D</kbd></button>
+    <span class="grow"></span>
+    <span class="lbl">LAYERS</span>
+    <button type="button" data-layer="cov">COV</button>
+    <button type="button" data-layer="links">LINKS</button>
+    <button type="button" data-layer="terrain">TERRAIN</button>
+  </nav>
+  <div id="unitsHead"></div>
+  <ul id="units"></ul>
+</aside>
+
+<main>
+  <div id="mapwrap">
+    <canvas id="map"></canvas>
+    <div id="covstat" class="ov"></div>
+    <div id="simmark" class="ov">SIMULATED DATA</div>
+    <div id="cursor" class="ov"></div>
+    <div id="legend" class="ov">
+      <span><i class="sw c1"></i>COVERED</span>
+      <span><i class="sw c2"></i>REDUNDANT</span>
+      <span><i class="sw gap"></i>GAP</span>
+      <span><i class="ln ok"></i>LINK</span>
+      <span><i class="ln warn"></i>WEAK</span>
+    </div>
+  </div>
+  <div id="bottom">
+    <section id="log"><ol id="logList"></ol></section>
+    <div id="deploy" hidden></div>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

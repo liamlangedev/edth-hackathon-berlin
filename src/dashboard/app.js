@@ -1,0 +1,356 @@
+// Wiring: data source -> unit store -> panel / map / log. Deploy flow lives here.
+import { SECTOR as S, RADIO as R, ROLES, ROLE_ORDER, UI } from './config.js';
+import { toLocal, toGeo, gridRef, inSector } from './geo.js';
+import { meshLinks, coverage, linkBetween, routes } from './model.js';
+import { createMap } from './map.js';
+import { SimSource } from './sim.js';
+import { SerialSource } from './serial.js';
+
+const params = new URLSearchParams(location.search);
+const source = params.get('src') === 'serial' ? new SerialSource() : new SimSource();
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const st = {
+  units: new Map(),
+  sel: null,
+  layers: { cov: true, links: true, terrain: true },
+  cond: { starlinkOff: true, gpsJam: false, stealth: false },
+  deploy: null,            // { unitId, hover, pt, cov }
+  orders: new Map(),       // unitId -> { unitId, x, y, seq }
+  cmds: new Map(),         // seq -> { seq, unitId, x, y, state, rtt }
+  log: [],
+  seq: 0,
+  t0: Date.now(),
+};
+let derived = { list: [], links: [], cov: coverage([]), paths: [] };
+const map = createMap($('map'));
+
+// ---------- store ----------
+function onMsg(m) {
+  if (m.typ === 'TELEMETRY') {
+    let u = st.units.get(m.src);
+    if (!u) { u = { id: m.src, rx: 0, seqs: [], status: 'OK', reason: '' }; st.units.set(m.src, u); }
+    const p = toLocal(m.lat, m.lon);
+    Object.assign(u, {
+      role: ROLES[m.role] ? m.role : 'RELAY', x: p.x, y: p.y, alt: m.alt, spd: m.spd, hdg: m.hdg, imu: m.imu,
+      batt: m.batt, rssi: m.rssi, lqi: m.lqi, mode: m.mode, band: m.band, rtt: m.rtt,
+      via: m.via || [], fix: m.fix || 'GPS', epe: m.epe || 0, lastSeen: Date.now(),
+    });
+    u.rx++;
+    u.seqs.push(m.seq);
+    if (u.seqs.length > UI.lossWindow) u.seqs.shift();
+    schedule();
+  } else if (m.typ === 'TX') {
+    setCmd(m.seq, 'SENT');
+  } else if (m.typ === 'ACK') {
+    const c = setCmd(m.seq, 'ACK', m.rtt);
+    const o = c && st.orders.get(c.unitId);
+    if (o && o.seq === c.seq) o.acked = true;
+  } else if (m.typ === 'NACK') {
+    const c = setCmd(m.seq, 'NO ACK');
+    if (c && st.orders.get(c.unitId)?.seq === c.seq) st.orders.delete(c.unitId);
+  }
+}
+
+function setCmd(seq, state, rtt) {
+  const c = st.cmds.get(seq);
+  if (!c) return null;
+  c.state = state; if (rtt != null) c.rtt = rtt;
+  renderLog(); schedule();
+  return c;
+}
+
+function log(kind, text, cls = '', cmd = null) {
+  st.log.unshift({ t: new Date(), kind, text, cls, cmd });
+  if (st.log.length > 200) st.log.pop();
+  renderLog();
+}
+
+const natural = (a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.id.localeCompare(b.id, 'en', { numeric: true });
+
+function derive() {
+  const now = Date.now();
+  const list = [...st.units.values()].sort(natural);
+  for (const u of list) {
+    const thr = st.cond.stealth && u.role !== 'UAV' ? UI.staleStealthMs : UI.staleMs;
+    const lost = now - u.lastSeen > thr;
+    u.up = !lost;
+    const span = u.seqs.length > 1 ? u.seqs[u.seqs.length - 1] - u.seqs[0] + 1 : 0;
+    u.loss = span > 0 ? Math.max(0, (1 - u.seqs.length / span) * 100) : 0;
+  }
+  for (const u of list) {
+    const reasons = [];
+    if (u.up) {
+      if (u.batt != null && u.batt < UI.lowBatt) reasons.push('LOW BATT');
+      let min = Infinity;
+      for (let i = 1; i < u.via.length; i++) {
+        const a = st.units.get(u.via[i - 1]), b = st.units.get(u.via[i]);
+        if (a && b) min = Math.min(min, linkBetween(a, b).margin);
+      }
+      if (min < R.goodMargin) reasons.push('WEAK LINK');
+      if (u.loss > UI.highLoss && u.seqs.length >= 20) reasons.push('HIGH LOSS');
+    }
+    const status = !u.up ? 'LOST' : reasons.length ? 'DEGRADED' : 'OK';
+    const reason = !u.up ? 'LOST' : reasons.length > 1 ? `${reasons[0]} +${reasons.length - 1}` : reasons[0] || '';
+    if (now - st.t0 > 8000 && (status !== u.status || reason !== u.reason)) {
+      log('NET', `${u.id} ${status === 'OK' ? 'RESTORED' : reason}`, status === 'LOST' ? 'bad' : status === 'DEGRADED' ? 'warn' : 'ok');
+    }
+    u.status = status; u.reason = reason;
+  }
+  const paths = [];
+  for (const u of list) {
+    if (!u.up || u.via.length < 2) continue;
+    if (u.role === 'UAV' || u.id === st.sel) paths.push({ ids: u.via, sel: u.id === st.sel });
+  }
+  paths.sort((a, b) => a.sel - b.sel);
+  // Orders are complete once the unit reports from the planned position.
+  for (const o of [...st.orders.values()]) {
+    const u = st.units.get(o.unitId); if (!u) continue;
+    const d = Math.hypot(u.x - o.x, u.y - o.y);
+    if (o.acked && d < (u.role === 'UAV' ? 450 : 60)) {
+      st.orders.delete(o.unitId);
+      log('NET', `${u.id} ON STATION ${gridRef(o.x, o.y)}`, 'ok');
+    }
+  }
+  derived = { list, links: meshLinks(list), cov: coverage(list), paths };
+  if (st.deploy) previewCoverage();
+}
+
+// ---------- rendering ----------
+let pending = false;
+function schedule() { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; refresh(); }); } }
+
+function refresh() {
+  derive();
+  renderTop(); renderUnits(); renderCov(); renderDeploy(); drawMap();
+}
+
+function drawMap() {
+  map.render({
+    units: derived.list, byId: st.units, links: derived.links, paths: derived.paths, cov: derived.cov,
+    selId: st.sel, layers: st.layers, meshPrimary: st.cond.starlinkOff,
+    orders: [...st.orders.values()], deploy: st.deploy,
+  });
+}
+
+const z2 = (n) => String(n).padStart(2, '0');
+const hms = (d) => `${z2(d.getUTCHours())}:${z2(d.getUTCMinutes())}:${z2(d.getUTCSeconds())}Z`;
+
+function renderTop() {
+  const l = derived.list, up = l.filter((u) => u.up).length;
+  const worst = l.some((u) => u.status === 'LOST') ? 'bad' : l.some((u) => u.status === 'DEGRADED') ? 'warn' : 'ok';
+  $('net').innerHTML =
+    `<span>NET <b class="${worst}">${up}/${l.length} UP</b></span>` +
+    `<span>LINK <b>${st.cond.starlinkOff ? 'MESH PRI' : 'SATCOM PRI / MESH STBY'}</b></span>` +
+    `<span>PNT <b class="${st.cond.gpsJam ? 'warn' : ''}">${st.cond.gpsJam ? 'MESH TRILAT' : 'GPS'}</b></span>` +
+    `<span>EMCON <b>${st.cond.stealth ? 'ZERO-BEACON' : 'NORMAL'}</b></span>`;
+  const d = new Date();
+  $('utc').textContent = `${d.getUTCFullYear()}-${z2(d.getUTCMonth() + 1)}-${z2(d.getUTCDate())} ${hms(d)}`;
+}
+
+function renderUnits() {
+  const now = Date.now(), l = derived.list;
+  const n = (s) => l.filter((u) => u.status === s).length;
+  $('unitsHead').innerHTML = `<span>UNITS <b>${l.length}</b></span><span class="grow"></span><span>OK <b class="ok">${n('OK')}</b></span><span>DEG <b class="warn">${n('DEGRADED')}</b></span><span>LOST <b class="bad">${n('LOST')}</b></span>`;
+  $('units').innerHTML = l.map((u) => {
+    const age = (now - u.lastSeen) / 1000;
+    const local = u.via.length < 2 && u.role === 'GS';
+    const cls = u.status === 'LOST' ? 'bad' : u.status === 'DEGRADED' ? 'warn' : 'ok';
+    const batt = u.batt == null ? 'EXT' : `<b class="${u.batt < UI.lowBatt ? 'warn' : ''}" style="font-weight:400">${u.batt}%</b>`;
+    const f = (k, v) => `<span><i>${k}</i>${v}</span>`;
+    return `<li class="${u.status}${u.id === st.sel ? ' sel' : ''}" data-id="${esc(u.id)}">
+      <div class="l1"><span class="cs">${esc(u.id)}</span><span class="ty">${ROLES[u.role].label}</span><span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span><span class="st ${cls}">${u.status === 'OK' ? 'OK' : u.reason}</span></div>
+      <div class="kv">${f('BATT', batt)}${f('RSSI', local ? 'LOCAL' : u.rssi)}${f('LQI', local ? '--' : u.lqi)}${f('SEEN', `<b class="${u.up ? '' : 'bad'}" style="font-weight:400">${age < 100 ? age.toFixed(1) : Math.round(age)}s</b>`)}</div>
+      <div class="kv">${f('RX', u.rx)}${f('LOSS', `<b class="${u.loss > UI.highLoss ? 'warn' : ''}" style="font-weight:400">${u.loss.toFixed(1)}%</b>`)}${f('RTT', local ? '--' : `${u.rtt}ms`)}${f('HOPS', Math.max(0, u.via.length - 1))}</div>
+      <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt}m`)}${f('IMU', esc(u.imu))}</div>
+    </li>`;
+  }).join('');
+}
+
+function renderCov() {
+  const c = derived.cov;
+  const rdn = Math.round((c.redundant / c.total) * 100);
+  $('covstat').innerHTML = `<span><i>COV</i><b class="${c.pct >= 80 ? 'ok' : 'warn'}" style="font-weight:400">${c.pct}%</b></span><span><i>RDN</i>${rdn}%</span><span><i>GAPS</i><b class="bad" style="font-weight:400">${c.gaps}</b> / ${c.total} CELLS</span>`;
+}
+
+function renderLog() {
+  $('logList').innerHTML = st.log.slice(0, 40).map((e) => {
+    let text = esc(e.text), state = '';
+    if (e.cmd) {
+      const c = e.cmd;
+      const cls = c.state === 'ACK' ? 'ok' : c.state === 'NO ACK' ? 'bad' : c.state === 'SENT' ? '' : 'dim';
+      const label = c.state === 'ACK' ? `ACK ✓✓ ${c.rtt}ms` : c.state === 'SENT' ? 'SENT ✓' : c.state;
+      state = `<span class="state ${cls}">${label}</span>`;
+    }
+    return `<li class="${e.cmd ? 'cmd' : ''}"><span class="t">${hms(e.t)}</span><span class="k">${e.kind}</span><span class="${e.cls}">${text}${state}</span></li>`;
+  }).join('');
+}
+
+// ---------- deploy ----------
+const deployables = () => derived.list.filter((u) => ROLES[u.role].deployable);
+
+function startDeploy(pt = null) {
+  const sel = st.units.get(st.sel);
+  st.deploy = { unitId: sel && ROLES[sel.role].deployable ? sel.id : null, hover: null, pt, cov: null };
+  syncDeployUi(); refresh();
+}
+function cancelDeploy() { st.deploy = null; syncDeployUi(); refresh(); }
+function syncDeployUi() {
+  $('deploy').hidden = !st.deploy;
+  $('mapwrap').classList.toggle('deploying', !!st.deploy);
+  $('btnDeploy').setAttribute('aria-pressed', String(!!st.deploy));
+}
+
+function previewCoverage() {
+  const d = st.deploy, pt = d.pt || d.hover, u = st.units.get(d.unitId);
+  d.cov = null; d.route = null;
+  if (!u || !pt) return;
+  const moved = derived.list.map((n) => (n.id === u.id ? { ...n, x: pt.x, y: pt.y, up: true } : n));
+  d.route = routes(moved).get(u.id) || null;   // predicted uplink at the planned position
+  // A relay without an uplink serves nobody: preview it as contributing no coverage.
+  if (ROLES[u.role].relay) d.cov = coverage(d.route ? moved : moved.map((n) => (n.id === u.id ? { ...n, up: false } : n)));
+}
+
+function renderDeploy() {
+  const d = st.deploy; if (!d) return;
+  const u = st.units.get(d.unitId), pt = d.pt || d.hover, cur = derived.cov;
+  const chips = deployables().map((x, i) => `<button type="button" data-unit="${esc(x.id)}" aria-pressed="${x.id === d.unitId}"><sup>${i + 1}</sup>${esc(x.id)}</button>`).join('');
+  let to = '<span class="dim">CLICK MAP</span>', dist = '--', cov = '--', link = '--';
+  if (pt) to = `${gridRef(pt.x, pt.y)}${d.pt ? '' : ' <span class="dim">CLICK TO SET</span>'}`;
+  if (pt && u) {
+    const m = Math.hypot(pt.x - u.x, pt.y - u.y), brg = (Math.atan2(pt.x - u.x, pt.y - u.y) * 180 / Math.PI + 360) % 360;
+    dist = `${(m / 1000).toFixed(1)} km  BRG ${String(Math.round(brg)).padStart(3, '0')}`;
+    if (d.cov) {
+      const dc = cur.gaps - d.cov.gaps;
+      cov = `${cur.pct}% → <b class="${dc > 0 ? 'ok' : dc < 0 ? 'bad' : ''}">${d.cov.pct}%</b>  GAPS ${cur.gaps} → ${d.cov.gaps} (${dc > 0 ? '−' : '+'}${Math.abs(dc)})`;
+    } else cov = '<span class="dim">NO CHANGE (END NODE)</span>';
+    const r = d.route;
+    if (!r) link = '<b class="bad">NO LINK AT POSITION</b>';
+    else {
+      const weak = r.lastRssi - R.sens < R.goodMargin;
+      link = `VIA ${esc(r.path[r.path.length - 2])}  ${Math.round(r.lastRssi)} dBm  <b class="${weak ? 'warn' : 'ok'}">${weak ? 'WEAK' : 'OK'}</b>  ${r.path.length - 1} HOP`;
+    }
+  }
+  const html = `<h2>DEPLOY</h2>
+    <div class="col"><div class="row"><i>UNIT</i><div class="chips">${chips}</div></div></div>
+    <div class="col"><div class="row"><i>TO</i><span>${to}</span></div>
+    <div class="row"><i>DIST</i><span>${dist}</span></div>
+    <div class="row"><i>COV</i><span>${cov}</span></div>
+    <div class="row"><i>LINK</i><span>${link}</span></div></div>
+    <div class="act"><button type="button" class="primary" data-act="confirm" ${u && d.pt ? '' : 'disabled'}>CONFIRM <kbd>↵</kbd></button><button type="button" data-act="cancel">CANCEL <kbd>ESC</kbd></button></div>`;
+  if (html !== renderDeploy.last) { $('deploy').innerHTML = html; renderDeploy.last = html; }
+}
+
+function confirmDeploy() {
+  const d = st.deploy; if (!d || !d.pt || !d.unitId) return;
+  const u = st.units.get(d.unitId), seq = ++st.seq, g = toGeo(d.pt.x, d.pt.y);
+  const cmd = { seq, unitId: u.id, x: d.pt.x, y: d.pt.y, state: 'QUEUED', rtt: null };
+  st.cmds.set(seq, cmd);
+  st.orders.set(u.id, { unitId: u.id, x: d.pt.x, y: d.pt.y, seq, acked: false });
+  log('CMD', `#${String(seq).padStart(4, '0')} WAYPOINT ${u.id} → ${gridRef(d.pt.x, d.pt.y)}`, '', cmd);
+  st.sel = u.id;
+  source.send({ typ: 'WAYPOINT', dst: u.id, seq, lat: g.lat, lon: g.lon });
+  cancelDeploy();
+}
+
+// ---------- input ----------
+const mapEl = $('map');
+const evPt = (e) => { const r = mapEl.getBoundingClientRect(); return { px: e.clientX - r.left, py: e.clientY - r.top }; };
+
+mapEl.addEventListener('mousemove', (e) => {
+  const { px, py } = evPt(e), w = map.toWorld(px, py);
+  const inside = inSector(w.x, w.y);
+  $('cursor').innerHTML = `<span><i>POS</i>${inside ? gridRef(w.x, w.y) : '-- ---- ----'}</span><span><i>GRID</i>1 KM</span>`;
+  if (st.deploy && !st.deploy.pt) {
+    st.deploy.hover = inside ? w : null;
+    previewCoverage(); renderDeploy(); drawMap();
+  }
+});
+mapEl.addEventListener('mouseleave', () => { if (st.deploy && st.deploy.hover) { st.deploy.hover = null; previewCoverage(); renderDeploy(); drawMap(); } });
+mapEl.addEventListener('click', (e) => {
+  const { px, py } = evPt(e), w = map.toWorld(px, py);
+  const hit = map.pick(px, py, derived.list);
+  if (st.deploy) {
+    if (!st.deploy.unitId && hit && ROLES[hit.role].deployable) st.deploy.unitId = hit.id;
+    else if (inSector(w.x, w.y)) { st.deploy.pt = w; st.deploy.hover = null; }
+  } else st.sel = hit ? hit.id : null;
+  refresh();
+});
+mapEl.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const { px, py } = evPt(e), w = map.toWorld(px, py);
+  if (!inSector(w.x, w.y)) return;
+  if (st.deploy) { st.deploy.pt = w; st.deploy.hover = null; refresh(); } else startDeploy(w);
+});
+
+$('units').addEventListener('pointerdown', (e) => {
+  const li = e.target.closest('li[data-id]'); if (!li) return;
+  const id = li.dataset.id;
+  if (st.deploy && ROLES[st.units.get(id).role].deployable) st.deploy.unitId = id;
+  st.sel = st.sel === id && !st.deploy ? null : id;
+  refresh();
+});
+$('deploy').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.unit) { st.deploy.unitId = b.dataset.unit; refresh(); }
+  else if (b.dataset.act === 'confirm') confirmDeploy();
+  else if (b.dataset.act === 'cancel') cancelDeploy();
+});
+$('btnDeploy').addEventListener('click', () => (st.deploy ? cancelDeploy() : startDeploy()));
+
+for (const b of document.querySelectorAll('[data-layer]')) {
+  b.setAttribute('aria-pressed', String(st.layers[b.dataset.layer]));
+  b.addEventListener('click', () => { const k = b.dataset.layer; st.layers[k] = !st.layers[k]; b.setAttribute('aria-pressed', String(st.layers[k])); drawMap(); });
+}
+const COND_LOG = { starlinkOff: ['STARLINK OFF — MESH PRIMARY', 'STARLINK AVAILABLE — MESH STANDBY'], gpsJam: ['GPS JAMMED — MESH TRILATERATION ACTIVE', 'GPS RESTORED'], stealth: ['STEALTH ON — ZERO-BEACON + FHSS', 'STEALTH OFF'] };
+function setCond(k, v, quiet) {
+  st.cond[k] = v; source.setCondition(k, v);
+  document.querySelector(`[data-cond="${k}"]`).setAttribute('aria-pressed', String(v));
+  if (!quiet) log('SYS', COND_LOG[k][v ? 0 : 1], v ? 'warn' : '');
+  schedule();
+}
+for (const b of document.querySelectorAll('[data-cond]')) {
+  setCond(b.dataset.cond, st.cond[b.dataset.cond], true);
+  b.addEventListener('click', () => setCond(b.dataset.cond, !st.cond[b.dataset.cond]));
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'd' || e.key === 'D') { st.deploy ? cancelDeploy() : startDeploy(); }
+  else if (e.key === 'Escape') { if (st.deploy) cancelDeploy(); else { st.sel = null; refresh(); } }
+  else if (e.key === 'Enter' && st.deploy) { e.preventDefault(); confirmDeploy(); }
+  else if (st.deploy && /^[1-9]$/.test(e.key)) { const u = deployables()[+e.key - 1]; if (u) { st.deploy.unitId = u.id; refresh(); } }
+});
+
+// ---------- start ----------
+$('sector').textContent = `${S.name}  ${S.gzd} ${S.sq}`;
+$('cursor').innerHTML = '<span><i>POS</i>-- ---- ----</span><span><i>GRID</i>1 KM</span>';
+if (!source.sim) {
+  $('simmark').hidden = true;
+  const t = $('srcTag'), b = document.createElement('button');
+  b.type = 'button'; b.className = 'tag'; b.id = 'srcTag'; b.textContent = 'CONNECT';
+  b.addEventListener('click', () => source.connect().then(() => { b.textContent = 'SERIAL'; log('SYS', 'SERIAL LINK UP', 'ok'); }).catch((err) => log('SYS', `SERIAL: ${err.message}`, 'bad')));
+  t.replaceWith(b);
+}
+source.on(onMsg);
+source.start();
+log('SYS', source.sim ? 'SIMULATION STARTED — NOT LIVE DATA' : 'WAITING FOR SERIAL LINK', source.sim ? 'warn' : '');
+setInterval(refresh, 500);
+refresh();
+
+// Test hooks (URL only, no UI): ?sel=UAV-2 &fail=R-4 &gps=1 &stealth=1 &starlink=1
+//   &hook=deploy:R-3:21000:3000[:confirm]   x/y in sector metres
+if (params.get('sel')) st.sel = params.get('sel');
+if (params.get('gps')) setCond('gpsJam', true);
+if (params.get('stealth')) setCond('stealth', true);
+if (params.get('starlink')) setCond('starlinkOff', false);
+if (params.get('fail') && source.sim) setTimeout(() => source.fail(params.get('fail')), 1500);
+if (params.get('hook')) {
+  const [act, id, x, y, go] = params.get('hook').split(':');
+  if (act === 'deploy') setTimeout(() => {
+    startDeploy(); st.deploy.unitId = id; st.deploy.pt = { x: +x, y: +y }; refresh();
+    if (go === 'confirm') setTimeout(confirmDeploy, 600);
+  }, 2200);
+}
+window.__c2 = { st, source, derived: () => derived };
