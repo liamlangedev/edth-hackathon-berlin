@@ -8,7 +8,6 @@ Er beschreibt, welche Knoten wir bauen, welche Teile wir brauchen, wie verdrahte
 | [wiring.md](wiring.md) | Schaltpläne für jeden Knotentyp, Pinbelegung, Stromversorgung |
 | [3d-print/README.md](3d-print/README.md) | Liste der Druckteile, Druckeinstellungen, Export der STL |
 | [3d-print/parts.scad](3d-print/parts.scad) | Alle Druckteile als parametrisches OpenSCAD |
-| [nrf24/](nrf24/README.md) | Getestete 2,4-GHz-Funkstrecke mit Arduino Nano + nRF24L01+ PA+LNA (Abdelhakim) |
 | [dart/](dart/README.md) | Prototyp eines Abwurf-Gehäuses mit Fallschirm. **Nicht Teil der Demo**, Entscheidung des Teams offen |
 
 ---
@@ -54,7 +53,6 @@ Die Spalte „vorhanden“ füllt das Team beim Start aus. Preise sind grobe Ric
 | **CC1101-Modul, auf 868 MHz abgestimmt** | 6 | ? | 3–8 | **wichtig, siehe Abschnitt 2.1** |
 | XIAO nRF52840 Sense | 1 | ja | – | Tag 2: Whisper-BLE / IMU |
 | XIAO MG24 Sense | 1 | ja | – | Tag 2: Ersatz-Sense / IMU-Logger |
-| nRF24L01(+) | 0–2 | ja | – | nur falls 2,4-GHz-Fallback gezeigt wird, sonst nicht nötig |
 | GPS-Modul u-blox NEO-6M (GY-GPS6MV2) mit Patch-Antenne | 1 | ? | 8 | Drohnen-Knoten; alternativ Handy-GPS über BLE |
 | LiPo 1S 3,7 V 1000 mAh (z. B. 503450) mit JST-PH-2.0-Kabel | 4 | ? | 6 | Relais 1+2, Drohne, Ersatz |
 | LiPo 1S 3,7 V 300–500 mAh | 1 | ? | 5 | Ballon (Gewicht!) |

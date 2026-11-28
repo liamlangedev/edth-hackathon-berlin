@@ -8,7 +8,7 @@ Unsere Lösung ist ein Mesh-Netz aus sehr billigen Funkknoten unter 1 GHz. Die K
 Das muss auch bei über 160 km/h funktionieren.
 - **Ergebnis (Jan):** eine echte Hardware-Demo mit Pitch.
 - **Kernnutzen (Jan):** ein Datenrelais. Ortung gehört nur in den Ausblick.
-- **Hardware vorhanden:** mehrere ESP32 (inkl. XIAO ESP32-S3, ESP32-C6), XIAO nRF52840 Sense, XIAO MG24 Sense, nRF24L01 und CC1101 (Sub-GHz).
+- **Hardware vorhanden:** mehrere ESP32 (inkl. XIAO ESP32-S3, ESP32-C6), XIAO nRF52840 Sense, XIAO MG24 Sense und CC1101 (Sub-GHz). Funk ausschließlich über CC1101.
 - **Stealth-Mesh-Plan (Valentin) + Ballon-Ebene (Jan):** Beide Pläne sind hier zusammengeführt. Die Boden- und Ballon-Relais nutzen die LPI/LPD-Tarnmechanismen (Zero-Beacon im Stealth-Modus, Hop-by-Hop Re-Encryption, rotierendes CC1101-Sync-Word, FHSS, Dual-Band-Fallback und Whisper-BLE/IMU auf den Sense-Boards).
 - **Repo:** `~/edth-hackathon-berlin` (github.com/janburhoffAI/edth-hackathon-berlin). Bisher steht dort nur das leere Gerüst aus `src/`, `docs/`, `demo/` und `data/`. Es gilt die Regel aus CONTRIBUTING.md: Arbeit auf Branch, Übernahme per PR.
 
@@ -40,7 +40,7 @@ Nicht Teil des Projekts: Nutzlast, Zielerfassung, Wirkmittel. Das Projekt ist re
                                          ~~
                                   [Drohnen-/Mobil-Knoten MCU+CC1101+IMU/GPS]
 ```
-- **Firmware** (`src/firmware/`): PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (unterstützt CC1101 und nRF24 sowie CC1101-Registerzugriff für Fast-FHSS & rotierendes Sync-Word). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
+- **Firmware** (`src/firmware/`): PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (CC1101 inklusive Registerzugriff für Fast-FHSS & rotierendes Sync-Word). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
   - Paketformat (Zero-Header Stealth, höchstens 48 B): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts = 11 B, payload ≤ 23 B) | MIC (8 B)`. Telemetrie (Lat/Lon, Höhe, Tempo, IMU-Status, Akku, RSSI) passt in etwa 14 B. Bei jedem Hop wird `ttl` dekrementiert und das Paket mit neuem `random_iv` neu verschlüsselt (Hop-by-Hop Re-Encryption).
   - Typen: `WAYPOINT`, `TELEMETRY` (Position, Höhe, Geschwindigkeit/IMU-Status, Akku), `TEXT_REQ` (Anfragen/Kurznachrichten), `ACK`, `HELLO` (RSSI/LQI an Nachbarn – im Stealth-Modus deaktiviert / Zero-Beacon).
   - Weiterleitung als Managed Flooding: Cache der zuletzt gesehenen `(src, seq)`, TTL 4, Zufallsverzögerung von 0 bis 25 ms (RSSI-gewichtet: Knoten mit schwächerem RSSI leiten zuerst weiter, um maximale Distanz pro Hop zu überbrücken).

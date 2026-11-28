@@ -14,7 +14,7 @@ Quelle und Begründungen: [plan.md](plan.md).
 ```
 
 ## 1. Firmware (`src/firmware/`)
-- **Stack:** PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (unterstützt CC1101, nRF24 sowie direkte CC1101-SPI-Registersteuerung für Fast-FHSS). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
+- **Stack:** PlatformIO mit Arduino-ESP32 / XIAO und **RadioLib** (CC1101 inklusive direkter SPI-Registersteuerung für Fast-FHSS). Eine Firmware für alle Knoten, die Rolle kommt per Build-Flag oder Konfiguration.
 - **Logisches Paketformat (≤ 48 B über die Luft):**
   - Übertragung (Outer Frame): `random_iv (6 B) | ciphertext (ver | typ | src | dst | seq | ttl | sync_ts = 11 B, payload ≤ 23 B) | mic_tag (8 B)`, zusammen höchstens 48 B.
   - Verschlüsselung: AES-128-CCM, Nonce = `random_iv` + fester Auffüllwert auf 13 B.

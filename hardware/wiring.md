@@ -1,6 +1,6 @@
 # Schaltpläne und Pinbelegung
 
-Die Pinbelegung MCU ↔ CC1101 ist dieselbe wie in [docs/architecture.md](../docs/architecture.md), Abschnitt 3. Dazu kommen GDO2, Strom, GPS und der optionale nRF24.
+Die Pinbelegung MCU ↔ CC1101 ist dieselbe wie in [docs/architecture.md](../docs/architecture.md), Abschnitt 3. Dazu kommen GDO2, Strom und GPS.
 Auf allen XIAO-Boards (ESP32-S3, ESP32-C6, nRF52840 Sense, MG24 Sense) sind die Pins mit `D0`–`D10` beschriftet, deshalb gilt die gleiche Verdrahtung für alle.
 
 > **Regel Nr. 1:** CC1101 und NEO-6M hängen an **3V3**, niemals an `5V`. Vor dem ersten Einschalten mit dem Multimeter nachmessen.
@@ -140,28 +140,7 @@ Unterschiede zum ESP32:
 
 ---
 
-## 5. Optional: nRF24L01 als 2,4-GHz-Fallback
-
-Nur bauen, wenn der Dual-Band-Fallback mit eigener Hardware gezeigt werden soll. Sonst übernimmt das eingebaute 2,4-GHz-Radio der MCU.
-Teilt sich den SPI-Bus mit dem CC1101, braucht aber eigene CS- und CE-Leitungen.
-
-```
-   XIAO                        nRF24L01(+)
-   3V3  ──┬── 10µF ──┐──────── VCC   (Pflicht: Elko direkt am Modul, sonst Abstürze beim Senden)
-   GND  ──┴──────────┘──────── GND
-   D8   ────────────────────── SCK   (gemeinsam mit CC1101)
-   D9   ────────────────────── MISO  (gemeinsam)
-   D10  ────────────────────── MOSI  (gemeinsam)
-   D1   ────────────────────── CSN   (eigenes CS)
-   D0   ────────────────────── CE
-   (IRQ nicht angeschlossen)
-```
-
-Bei zwei Funkmodulen an einem Bus müssen **beide CS-Leitungen** im Setup auf HIGH gesetzt werden, bevor eins der Module initialisiert wird.
-
----
-
-## 6. Strombudget (Schätzung, am Knoten nachmessen)
+## 5. Strombudget (Schätzung, am Knoten nachmessen)
 
 | Verbraucher | Strom |
 |---|---|

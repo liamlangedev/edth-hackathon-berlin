@@ -18,7 +18,7 @@ Show a suspended mock node and a stationary desk node. Two party balloons and an
 
 ### Optional real radio bench test
 
-Inventory reported by the team: three ESP32 boards and three nominal 433 MHz CC1101 modules. Confirm the exact board variants and matching supplied antennas before powering anything. Plan one pair each for test source, relay, and destination. Prefer ESP32 boards for their 3.3 V logic; classic Arduino Uno/Nano boards use 5 V logic, so do not connect their outputs directly to the CC1101. The two nRF24L01 modules in the kit use 2.4 GHz and cannot exchange packets with the 433 MHz modules. See the [TI CC1101 documentation](https://www.ti.com/product/CC1101). This is a planned tabletop forwarding test, not a radio selection for a future product.
+Inventory reported by the team: three ESP32 boards and three nominal 433 MHz CC1101 modules. Confirm the exact board variants and matching supplied antennas before powering anything. Plan one pair each for test source, relay, and destination. Prefer ESP32 boards for their 3.3 V logic; classic Arduino Uno/Nano boards use 5 V logic, so do not connect their outputs directly to the CC1101. See the [TI CC1101 documentation](https://www.ti.com/product/CC1101). This is a planned tabletop forwarding test, not a radio selection for a future product.
 
 ### Demo pass/fail
 
