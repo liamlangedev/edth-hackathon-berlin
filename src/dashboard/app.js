@@ -145,6 +145,11 @@ function derive() {
   if (cov && st.covBase == null && now - st.t0 > 5000) st.covBase = cov.pct;
   derived = { list, links: silent ? [] : meshLinks(list, e), cov, paths, silent };
   evalAlarms(now);
+  // "Known" = the operator has acknowledged every alarm behind this unit's current condition.
+  for (const u of list) {
+    u.known = u.status === 'LOST' ? !!alarms.get(`lost:${u.cause || u.id}`)?.acked
+      : u.status === 'DEGRADED' && u.reasons.every((r) => alarms.get(`deg:${u.id}:${r}`)?.acked);
+  }
   if (st.deploy) previewCoverage();
 }
 
@@ -260,6 +265,10 @@ function drawMap() {
 
 const z2 = (n) => String(n).padStart(2, '0');
 const hms = (d) => `${z2(d.getUTCHours())}:${z2(d.getUTCMinutes())}:${z2(d.getUTCSeconds())}Z`;
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+// Date-time group, e.g. 281917ZNOV26 (day, hour, minute, Zulu, month, year).
+const dtg = (d) => `${z2(d.getUTCDate())}${z2(d.getUTCHours())}${z2(d.getUTCMinutes())}Z${MON[d.getUTCMonth()]}${z2(d.getUTCFullYear() % 100)}`;
+const day = (d) => `${z2(d.getUTCDate())} ${MON[d.getUTCMonth()]} ${z2(d.getUTCFullYear() % 100)}`;
 const secs = (ms) => (ms < 99500 ? `${(ms / 1000).toFixed(ms < 9950 ? 1 : 0)}s` : `${Math.round(ms / 60000)}min`);
 
 // A value that just went from bad back to good shows green for a few seconds, then fades to white.
@@ -270,18 +279,18 @@ function renderTop() {
   const now = Date.now(), l = derived.list, up = l.filter((u) => u.up).length;
   // Source heartbeat: how old the newest message is.
   const age = now - st.lastMsg;
-  $('hb').innerHTML = !st.lastMsg ? `DATA <b class="${source.sim ? '' : 'warn'}">${source.sim ? 'WAITING' : 'NOT CONNECTED'}</b>`
-    : age > UI.staleMs ? `DATA <b class="bad">SOURCE SILENT ${secs(age)}</b>`
-    : age > UI.hbWarnMs ? `DATA <b class="warn">${secs(age)} OLD</b>` : 'DATA <b>LIVE</b>';
+  $('hb').innerHTML = !st.lastMsg ? `SOURCE <b class="${source.sim ? '' : 'warn'}">${source.sim ? 'WAITING' : 'NOT CONNECTED'}</b>`
+    : age > UI.staleMs ? `SOURCE <b class="bad">SILENT ${secs(age)}</b>`
+    : age > UI.hbWarnMs ? `SOURCE <b class="warn">LAST DATA ${secs(age)} AGO</b>` : 'SOURCE <b>LIVE</b>';
   // Counters are neutral in the normal state; colour only when something is wrong and unacknowledged.
   const al = sortedAlarms(), unack = al.filter((a) => !a.acked);
   let h = derived.silent ? '<span>NODES <b>NO DATA</b></span>' : `<span>NODES <b class="${up < l.length ? 'bad' : ''}">${up}/${l.length} ONLINE</b></span>`;
   if (al.length) h += `<span>ALARMS <b class="${unack.length ? (unack.some((a) => a.sev === 'bad') ? 'bad' : 'warn') : ''}">${unack.length ? `${unack.length} UNACK` : `${al.length} ACKED`}</b></span>`;
-  if (source.sim) h += `<span>DATA LINK <b>${st.cond.starlinkOff ? 'MESH' : 'STARLINK, MESH ON STANDBY'}</b></span>`;
+  if (source.sim) h += `<span>UAV LINK VIA <b>${st.cond.starlinkOff ? 'MESH' : 'STARLINK, MESH ON STANDBY'}</b></span>`;
   if (st.cond.stealth) h += '<span>BEACONS <b>OFF, REPORTS EVERY 5 S</b></span>';
   setHtml($('net'), h);
   const d = new Date();
-  $('utc').textContent = `${d.getUTCFullYear()}-${z2(d.getUTCMonth() + 1)}-${z2(d.getUTCDate())} ${hms(d)}`;
+  setHtml($('utc'), `${dtg(d)}<span>:${z2(d.getUTCSeconds())}</span>`);
 }
 
 // Unit rows are persistent elements (so keyboard focus survives the 2 Hz refresh); only their content changes.
@@ -306,7 +315,7 @@ function renderUnits() {
     if (li.previousElementSibling !== prev || li.parentNode !== ul) { if (prev) prev.after(li); else ul.prepend(li); }
     prev = li;
     const open = u.id === st.expanded;
-    const cls = `${u.status}${u.id === st.sel ? ' sel' : ''}${open ? ' open' : ''}`;
+    const cls = `${u.status}${u.known ? ' known' : ''}${u.id === st.sel ? ' sel' : ''}${open ? ' open' : ''}`;
     if (li.className !== cls) li.className = cls;
     li.setAttribute('aria-expanded', String(open));
     const local = u.via.length < 2 && u.role === 'GS';
@@ -315,13 +324,14 @@ function renderUnits() {
     // Data age appears once the last report is older than expected.
     const ageThr = st.cond.stealth && u.role !== 'UAV' ? UI.ageWarnStealthMs : UI.ageWarnMs;
     const age = u.age > ageThr ? `<b class="age ${u.status === 'LOST' ? 'bad' : 'warn'}">AGE ${secs(u.age)}</b>` : '';
-    const tag = u.status === 'LOST' ? `<span class="st bad">LOST${u.cause ? ` VIA ${esc(u.cause)}` : ''}${age}</span>`
+    // Issue tag: filled while the alarm is new, outlined once it has been acknowledged.
+    const tag = u.status === 'LOST' ? `<span class="st bad"><em>LOST${u.cause ? ` VIA ${esc(u.cause)}` : ''}</em>${age}</span>`
       : u.status === 'STALE' ? `<span class="st warn">NO DATA${age}</span>`
-      : u.status === 'DEGRADED' ? `<span class="st warn">${u.reason}${age}</span>`
+      : u.status === 'DEGRADED' ? `<span class="st warn"><em>${u.reason}</em>${age}</span>`
       : now - u.recoveredAt < RECOVER_MS ? `<span class="st"><b${recovering(u.recoveredAt, now)}>RESTORED</b></span>` : `<span class="st">${age}</span>`;
     const more = !open ? '' : `<div class="kv">${f('RSSI', local ? 'LOCAL' : `${u.rssi} dBm`)}${f('LQI', local ? '--' : u.lqi)}${f('LOSS', `<b class="${u.loss > UI.highLoss ? 'warn' : ''}">${u.loss.toFixed(1)}%</b>`)}</div>
       <div class="kv">${f('RX', u.rx)}${f('HOPS', Math.max(0, u.via.length - 1))}${f('SEEN', `<b class="${u.status === 'LOST' ? 'bad' : ''}">${secs(u.age)}</b>`)}</div>
-      <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt}m`)}</div>
+      <div class="kv">${f('MODE', esc(u.mode))}${f('BAND', esc(u.band))}${f('ALT', `${u.alt} m AGL`)}</div>
       <div class="kv">${f('IMU', esc(u.imu))}${f('FIX', u.fix === 'MESH' ? `<b class="warn">MESH ±${u.epe}m</b>` : 'GPS')}${f('VIA', u.via.length > 1 ? esc(u.via[u.via.length - 2]) : '--')}</div>`;
     setHtml(li.firstChild, `<div class="l1"><span class="cs">${esc(u.id)}</span><span class="ty">${ROLES[u.role].label}</span>${tag}</div>
       <div class="l2">${f('BATT', batt)}${f('LAT', local ? '--' : `${u.rtt}ms`)}<span class="gr">${gridRef(u.x, u.y)}${u.fix === 'MESH' ? ' EST' : ''}</span></div>${more}`);
@@ -349,7 +359,7 @@ function renderCov() {
   setHtml($('covText'), h);
   for (const b of $('covstat').querySelectorAll('[data-cell]')) b.setAttribute('aria-pressed', String(+b.dataset.cell === st.cell));
 }
-$('covHelp').innerHTML = `<b>PRED COVERAGE</b> is a prediction, not a measurement: the share of cells inside the AO where a UAV at ${R.refRxAlt} m should have a link.<br>
+$('covHelp').innerHTML = `<b>PRED COVERAGE</b> is a prediction, not a measurement: the share of cells inside the AO where a UAV at ${R.refRxAlt} m AGL should have a link.<br>
   Each cell is rated at its centre: the best relay's received level (TX power, antenna gain, path loss over distance, height advantage of balloons) minus receiver sensitivity, minus any jamming loss. That is the link margin.<br>
   <b>GOOD</b> ≥ ${CV.goodMargin} dB, no tint. <b class="warn">MARGINAL</b> ${CV.minMargin}–${CV.goodMargin} dB, yellow dots. <b class="bad">NO LINK</b> below ${CV.minMargin} dB, red hatch. <b class="bad">JAMMED</b> = jammer costs ≥ ${CV.jamDegrade} dB, cross-hatch.<br>
   Only relays that are online and reach the ground station count. Cells outside the AO are not rated. The percentage turns yellow or red when it falls ${UI.covDropWarn} / ${UI.covDropBad} points below the level last accepted.`;
@@ -433,7 +443,11 @@ $('aoMgrs').addEventListener('keydown', (e) => {
 
 function renderLog() {
   const now = Date.now();
-  $('logList').innerHTML = st.log.slice(0, 60).map((e) => {
+  // Lines carry the time only; a date line marks where the (UTC) day changes.
+  const rows = st.log.slice(0, 60);
+  $('logList').innerHTML = rows.map((e, i) => {
+    const older = rows[i + 1];
+    const dayRow = older && day(older.t) !== day(e.t) ? `<li class="day">${day(older.t)}</li>` : '';
     let text = esc(e.text), state = '';
     if (e.cmd) {
       const c = e.cmd;
@@ -442,7 +456,7 @@ function renderLog() {
       state = `<span class="state ${cls}">${label}</span>`;
     }
     const rec = e.cls === 'recover' ? recovering(e.t.getTime(), now) : e.cls ? ` class="${e.cls}"` : '';
-    return `<li class="${e.cmd ? 'cmd' : ''}"><span class="t">${hms(e.t)}</span><span class="k">${e.kind}</span><span${rec}>${text}${state}</span></li>`;
+    return `<li class="${e.cmd ? 'cmd' : ''}"><span class="t">${hms(e.t)}</span><span class="k">${e.kind}</span><span${rec}>${text}${state}</span></li>${dayRow}`;
   }).join('');
 }
 
@@ -500,7 +514,7 @@ function renderDeploy() {
   let dist = '--', cov = '--', link = '--';
   if (pt && u) {
     const m = Math.hypot(pt.x - u.x, pt.y - u.y), brg = (Math.atan2(pt.x - u.x, pt.y - u.y) * 180 / Math.PI + 360) % 360;
-    dist = `${(m / 1000).toFixed(1)} km  BRG ${String(Math.round(brg)).padStart(3, '0')}`;
+    dist = `${(m / 1000).toFixed(1)} km  BRG ${String(Math.round(brg)).padStart(3, '0')}° GRID`;
     if (d.cov && cur) {
       const dc = d.cov.none - cur.none;
       cov = `${cur.pct}% → <b class="${d.cov.pct < cur.pct ? 'bad' : ''}">${d.cov.pct}%</b>  NO LINK ${cur.none} → ${d.cov.none} (${dc > 0 ? '+' : dc < 0 ? '−' : ''}${Math.abs(dc)})  GOOD ${cur.good} → ${d.cov.good}`;
@@ -580,7 +594,7 @@ const EXPORTS = {
 };
 function exportAs(fmt) {
   const s = snap(), [ext, text, type] = EXPORTS[fmt](s);
-  const name = `meshc2-${s.time.replace(/[-:]|\.\d+/g, '')}.${ext}`;
+  const name = `meshc2-${dtg(new Date(s.time))}.${ext}`;
   download(name, text, type);
   log('SYS', `EXPORTED ${name}`);
 }

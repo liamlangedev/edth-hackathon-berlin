@@ -17,8 +17,13 @@ const xml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const r6 = (v) => +v.toFixed(6);
 const CLASS_NAME = { [CLS.GOOD]: 'good', [CLS.MARGINAL]: 'marginal', [CLS.NONE]: 'no_link' };
 
-// CoT types (MIL-STD-2525 based): friendly ground signal unit, friendly lighter-than-air, friendly UAV.
-const COT_TYPE = { GS: 'a-f-G-U-U-S', RELAY: 'a-f-G-U-U-S', BALLOON: 'a-f-A-M-L', UAV: 'a-f-A-M-F-Q' };
+// CoT types, derived from the 2525 function IDs. Best effort: not checked against a TAK client,
+// which falls back to the nearest parent type it knows.
+//   GS       a-f-G-U-U-S      friendly ground unit, combat support, signal
+//   RELAY    a-f-G-U-U-S-R    ... signal, radio
+//   BALLOON  a-f-A-M-L        friendly air, military, lighter than air (2525D 110700 tethered LTA has no own CoT code)
+//   UAV      a-f-A-M-F-Q      friendly air, military, fixed wing, drone / RPV (2525D 110300)
+const COT_TYPE = { GS: 'a-f-G-U-U-S', RELAY: 'a-f-G-U-U-S-R', BALLOON: 'a-f-A-M-L', UAV: 'a-f-A-M-F-Q' };
 
 export function snapshot({ units, ao, cov, jammers, sim }) {
   const ll = (x, y) => { const g = toGeo(x, y); return [r6(g.lat), r6(g.lon)]; };

@@ -358,15 +358,19 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
     ctx.strokeStyle = C.glyph; ctx.lineWidth = 1.4; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.beginPath();
-    if (u.role === 'GS') {           // signal: zigzag corner to corner, with mast tick
-      ctx.moveTo(-8, 5); ctx.lineTo(-1, -3); ctx.lineTo(1, 3); ctx.lineTo(8, -5);
-    } else if (u.role === 'RELAY') { // radio relay: circle with zigzag
+    // Icons after MIL-STD-2525D, drawn by hand (approximations, not the standard's vector set).
+    if (u.role === 'GS') {           // signal: flash from the upper-left to the lower-right corner
+      ctx.moveTo(-12.5, -8.5); ctx.lineTo(3, 2.5); ctx.lineTo(-3, -2.5); ctx.lineTo(12.5, 8.5);
+    } else if (u.role === 'RELAY') { // radio relay: signal flash through a circle
       ctx.arc(0, 0, 5, 0, Math.PI * 2);
-      ctx.moveTo(-9, 2); ctx.lineTo(-2, -2); ctx.lineTo(2, 2); ctx.lineTo(9, -2);
-    } else if (u.role === 'BALLOON') { // tethered balloon
-      ctx.arc(0, -2.5, 3.6, 0, Math.PI * 2); ctx.moveTo(0, 1.1); ctx.lineTo(0, 7);
-    } else {                         // UAV: shallow wing chevron
+      ctx.moveTo(-9.5, -6); ctx.lineTo(2.5, 1.8); ctx.lineTo(-2.5, -1.8); ctx.lineTo(9.5, 6);
+    } else if (u.role === 'BALLOON') { // air 110700, tethered lighter than air: envelope, basket, tether
+      ctx.ellipse(0, -3.4, 4.4, 3.5, 0, 0, Math.PI * 2);
+      ctx.rect(-1.4, 1.2, 2.8, 2.2);
+      ctx.moveTo(0, 3.4); ctx.quadraticCurveTo(1, 7, 6, 8);
+    } else {                         // air 110300, unmanned aircraft: flattened V
       ctx.moveTo(-8, -2); ctx.lineTo(0, 3.5); ctx.lineTo(8, -2); ctx.lineTo(0, 0.5); ctx.closePath();
+      ctx.fillStyle = C.glyph; ctx.fill();
     }
     ctx.stroke();
     ctx.restore();
@@ -390,9 +394,13 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
         ctx.beginPath(); ctx.arc(px, py, covRadius(u) * k, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
       }
       symbol(u, px, py, { dim: lost || stale });
-      if (u.status !== 'OK' && !stale) {  // status pip on the frame corner
-        ctx.fillStyle = lost ? C.bad : C.warn; ctx.fillRect(Math.round(px) - 16, Math.round(py) - 13, 6, 6);
-        ctx.strokeStyle = C.halo; ctx.lineWidth = 1; ctx.strokeRect(Math.round(px) - 16.5, Math.round(py) - 13.5, 7, 7);
+      // Operational condition bar below the frame (2525 style): none = fully capable,
+      // yellow = degraded, red = lost. Filled while the alarm is new, outline once acknowledged.
+      if (u.status !== 'OK' && !stale) {
+        const bx = Math.round(px) - 12.5, by = Math.round(py) + 11.5;
+        ctx.fillStyle = C.halo; ctx.fillRect(bx - 1, by - 1, 27, 6);
+        ctx.strokeStyle = ctx.fillStyle = lost ? C.bad : C.warn; ctx.lineWidth = 1;
+        if (u.known) ctx.strokeRect(bx, by, 25, 4); else ctx.fillRect(bx - 0.5, by - 0.5, 26, 5);
       }
       if (sc.selId === u.id) {           // selection brackets
         ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5;
@@ -404,7 +412,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       }
       const col = lost ? C.bad : u.status === 'DEGRADED' ? C.warn : C.text;
       label(u.id, px + 18, py - 5, col, 11, 'left', true);
-      const sub = stale ? 'NO DATA' : lost ? 'LOST' : u.fix === 'MESH' ? `EST ±${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') ? `${u.alt}m` : '';
+      const sub = stale ? 'NO DATA' : lost ? 'LOST' : u.fix === 'MESH' ? `EST ±${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') ? `${u.alt}m AGL` : '';
       if (sub) label(sub, px + 18, py + 8, lost ? C.bad : '#8b999c', 9.5, 'left', true);
     }
   }
