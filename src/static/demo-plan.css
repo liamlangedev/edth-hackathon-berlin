@@ -1,0 +1,26 @@
+/* Operator workflow and stationary test-planning workspace */
+.workflowNav { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.workflowNav [data-workflow] { display: inline-flex; align-items: center; gap: 9px; text-align: left; min-width: 155px; }
+.workflowNav [data-workflow] small { display: block; color: var(--ink-soft); font-size: .75rem; font-weight: 400; }
+.workflowNav button[data-workflow].selected { background: var(--deep); color: #fff; border-color: var(--deep); }
+.workflowNav button[data-workflow].selected small { color: #d5e3e8; }
+.workflowNav .stepNo { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid currentColor; border-radius: 50%; font-weight: 700; }
+.workflowMore { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.workflowMore select { width: auto; min-width: 180px; }
+.workflowContext { padding: 7px 14px; background: #f2f7f8; border-bottom: 1px solid var(--line); color: var(--ink-soft); font-size: .84rem; }
+.trafficPanel { border-left: 4px solid var(--teal); }
+.trafficPanel p { max-width: 100ch; }
+#demoTrafficResult { display: block; font-weight: 700; color: var(--deep); }
+#tab-demo-plan .tableWrap { overflow-x: auto; }
+#tab-demo-plan .row3 { display: grid; grid-template-columns: repeat(3, minmax(160px, 1fr)); gap: 10px; }
+@media (max-width: 900px) { #tab-demo-plan .row3 { grid-template-columns: 1fr; } #tab-demo-plan .runLayout { grid-template-columns: 1fr; } }
+#tab-demo-plan table { width: 100%; min-width: 900px; border-collapse: collapse; }
+#tab-demo-plan th, #tab-demo-plan td { border: 1px solid var(--line); padding: 6px; vertical-align: top; }
+#tab-demo-plan th { text-align: left; background: var(--tint); }
+#tab-demo-plan td input { width: 100%; min-width: 105px; }
+#tab-demo-plan .demoSteps { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px; }
+#tab-demo-plan .demoStep { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+#tab-demo-plan .demoStep input { margin-top: 4px; }
+#tab-demo-plan .demoStep small { display: block; margin-top: 3px; color: var(--ink-soft); }
+#demoBatteryResult { margin: 12px 0; }
+@media print { #tab-demo-plan { display: block !important; } #tab-demo-plan .tableWrap { overflow: visible; } }

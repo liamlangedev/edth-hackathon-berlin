@@ -128,6 +128,7 @@ POST verwendet `Content-Type: application/json`. Grenzen: 64 KiB, Läufe/Konfigu
 | `POST /api/import` | Export (Schema 2 oder alter Schema-1-Export) vollständig prüfen, dann als schreibgeschützten Lauf `archive` anlegen. Bei jedem Fehler wird nichts importiert |
 | `GET /api/runs/<id>/handover[?format=markdown]` | Übergabebericht |
 | `GET /api/work[?run=]` · `POST /api/work` · `GET /api/work/<id>/history` | Aufgaben/Entscheidungen mit Versionsprüfung; optional `runId`, `station`, `evidence`, `nextStep`, `recheck`, `reason`; Historie aller früheren Fassungen |
+| `GET /api/wind/profile?profile=<datei>.json` | Kompakter Herkunfts-/Höhenwindkontext aus einem aufgezeichneten Profil für den Demo-Lauf (kein Flug- oder Einsatzplan) |
 | `GET /api/wind` · `POST /api/flight-plan` | Unverändert (siehe unten) |
 | `POST /api/drift-runs` · `GET /api/drift-runs` | Driftspur und optional Release-Kandidaten berechnen und als Artefakt speichern; bei fehlendem Netz Rückfall auf `data/wind-forecast-sample.json` mit `fallback`-Angabe |
 | `GET /api/profiles` | Aufgezeichnete Windprofile in `data/` |

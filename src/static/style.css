@@ -1369,8 +1369,23 @@ dialog::backdrop {
   footer,
   .noPrint,
   .banner,
-  .tab:not(#tab-uebergabe) {
+  .tab:not(#tab-uebergabe):not(#tab-demo-plan) {
     display: none !important;
+  }
+  body:not(.print-demo-plan) #tab-demo-plan {
+    display: none !important;
+  }
+  body.print-demo-plan #tab-uebergabe {
+    display: none !important;
+  }
+  body.print-demo-plan #tab-demo-plan {
+    display: block !important;
+  }
+  body.print-demo-plan #tab-demo-plan .banner {
+    display: block !important;
+  }
+  body.print-demo-plan #tab-demo-plan .panel {
+    break-inside: avoid;
   }
   body,
   :root {

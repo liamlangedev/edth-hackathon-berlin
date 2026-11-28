@@ -28,7 +28,9 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
           "/map.js": ("map.js", "text/javascript; charset=utf-8"),
-          "/style.css": ("style.css", "text/css; charset=utf-8")}
+          "/demo-plan.js": ("demo-plan.js", "text/javascript; charset=utf-8"),
+          "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/demo-plan.css": ("demo-plan.css", "text/css; charset=utf-8")}
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
@@ -135,6 +137,10 @@ class Handler(BaseHTTPRequestHandler):
                                           "events": self.store.events(), "work": self.store.work()})
             if path == "/api/wind":
                 return self.wind_track(query)
+            if path == "/api/wind/profile":
+                return self.wind_profile_context(query)
+            if path == "/api/weather-context":
+                return self.weather_context(query)
             if path == "/api/runs":
                 return self.respond(200, {"runs": self.store.runs(), "activeRunId": self.store.active_run_id(create=False)})
             if path == "/api/profiles":
@@ -284,6 +290,59 @@ class Handler(BaseHTTPRequestHandler):
             return recorded_profile(params["profile"][0])
         return wind.fetch_profile(float(params.get("lat", [defaults[0]])[0]),
                                   float(params.get("lon", [defaults[1]])[0]))
+
+    def weather_context(self, query):
+        """Fetch current public forecast context for a user-supplied demo location."""
+        try:
+            lat = float(query.get("lat", ["52.52"])[0])
+            lon = float(query.get("lon", ["13.405"])[0])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError("latitude/longitude outside valid range")
+            profile = wind.fetch_profile(lat, lon)
+            hours = []
+            for hour in profile.get("hours", []):
+                levels = {}
+                for level, value in hour.get("levels", {}).items():
+                    if not isinstance(value, dict):
+                        continue
+                    speed, direction, height = value.get("speed_ms"), value.get("from_deg"), value.get("height_m")
+                    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (speed, direction, height)):
+                        levels[str(level)] = {"speed_ms": speed, "from_deg": direction, "height_m": height}
+                hours.append({"time": hour.get("time"), "levels": levels})
+            return self.respond(200, {"latitude": profile.get("latitude"), "longitude": profile.get("longitude"),
+                                      "elevation": profile.get("elevation"), "levels": profile.get("levels"),
+                                      "provenance": profile.get("provenance"), "hours": hours})
+        except (ValueError, TypeError) as error:
+            return self.respond(400, {"error": str(error)})
+        except (URLError, OSError) as error:
+            return self.respond(502, {"error": f"Forecast unavailable: {error}"})
+
+    def wind_profile_context(self, query):
+        """Return a compact forecast context for a stationary trial, not a flight plan."""
+        try:
+            name = query.get("profile", [DEFAULT_PROFILE])[0]
+            profile = recorded_profile(name)
+        except (ValueError, TypeError, KeyError) as error:
+            return self.respond(400, {"error": str(error)})
+        raw_hours = profile.get("hours")
+        if not isinstance(raw_hours, list):
+            return self.respond(400, {"error": "Recorded profile hours must be a list"})
+        hours = []
+        for hour in raw_hours:
+            if not isinstance(hour, dict) or not isinstance(hour.get("levels"), dict):
+                return self.respond(400, {"error": "Recorded profile hour/levels have an invalid shape"})
+            levels = {}
+            for level, value in hour["levels"].items():
+                if not isinstance(value, dict):
+                    return self.respond(400, {"error": "Recorded profile level must be an object"})
+                speed, direction, height = value.get("speed_ms"), value.get("from_deg"), value.get("height_m")
+                if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (speed, direction, height)):
+                    levels[str(level)] = {"speed_ms": speed, "from_deg": direction, "height_m": height}
+            hours.append({"time": hour.get("time"), "levels": levels})
+        return self.respond(200, {"profileName": name, "provenance": profile.get("provenance"),
+                                  "latitude": profile.get("latitude"), "longitude": profile.get("longitude"),
+                                  "elevation": profile.get("elevation"), "levels": profile.get("levels"),
+                                  "hours": hours})
 
     def wind_track(self, query):
         try:

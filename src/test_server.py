@@ -80,6 +80,48 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(data["track"])
         self.assertEqual(data["provenance"]["model"], "icon_eu")
 
+    def test_demo_plan_assets_are_served(self):
+        for path, expected_type in (("/demo-plan.js", "text/javascript"), ("/demo-plan.css", "text/css")):
+            with self.request(path) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(expected_type, response.headers.get("Content-Type", ""))
+
+    def test_weather_context_rejects_invalid_coordinates_before_network(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.request("/api/weather-context?lat=91&lon=13")
+        self.assertEqual(caught.exception.code, 400)
+
+    def test_weather_context_returns_forecast_and_provenance(self):
+        from unittest import mock
+        import wind
+        profile = {"latitude": 52.5, "longitude": 13.4, "elevation": 40, "levels": [1000],
+                   "provenance": {"source": "test", "model": "fixture", "retrievedAt": "now"},
+                   "hours": [{"time": "t", "levels": {1000: {"speed_ms": 2.5, "from_deg": 180, "height_m": 30}}}]}
+        with mock.patch.object(wind, "fetch_profile", return_value=profile):
+            with self.request("/api/weather-context?lat=52.5&lon=13.4") as response:
+                data = json.load(response)
+        self.assertEqual(data["provenance"]["source"], "test")
+        self.assertEqual(data["hours"][0]["levels"]["1000"]["speed_ms"], 2.5)
+
+    def test_wind_profile_context_returns_provenance_and_hourly_levels(self):
+        with self.request("/api/wind/profile?profile=wind-forecast-sample.json") as response:
+            data = json.load(response)
+        self.assertEqual(data["profileName"], "wind-forecast-sample.json")
+        self.assertEqual(data["provenance"]["source"], "open-meteo")
+        self.assertEqual(data["provenance"]["model"], "icon_eu")
+        self.assertGreater(len(data["hours"]), 0)
+        self.assertIn("speed_ms", next(iter(data["hours"][0]["levels"].values())))
+
+    def test_wind_profile_context_defaults_to_recorded_profile(self):
+        with self.request("/api/wind/profile") as response:
+            data = json.load(response)
+        self.assertEqual(data["profileName"], "wind-forecast-sample.json")
+
+    def test_wind_profile_context_rejects_unknown_profile(self):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.request("/api/wind/profile?profile=missing.json")
+        self.assertEqual(caught.exception.code, 400)
+
     def test_flight_plan_requires_a_target_and_valid_profile(self):
         with self.assertRaises(urllib.error.HTTPError) as caught:
             self.request("/api/flight-plan", {"lat": 52.5, "lon": 13.4})

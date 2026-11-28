@@ -23,6 +23,11 @@ Unter <http://localhost:8765> öffnen. Enthalten sind USB-Empfang, Rohprotokoll,
 
 [Startanleitung und API](docs/local-platform.md). Neu enthalten: [`src/wind.py`](src/wind.py) — Höhenwind-Driftmodell, das aus öffentlichen Druckflächen-Winden eine modellierte Ballonspur und Release-Zeitpunkte für einen Zielpunkt rechnet (offline testbar; Modellausgabe mit ausgewiesener Unsicherheit).
 
+## Critical status and next steps
+
+- [Critical gap analysis](docs/kritik-und-luecken.md) — what is actually implemented versus only proposed; includes mesh, radio, battery, sensor and demo limitations.
+- [TODO roadmap](docs/todo-roadmap.md) — prioritized, evidence-based steps for a safe stationary bench demonstration. It does not treat a plan as a working feature.
+
 ## Project plans
 
 - [Implementierungsauftrag für den nächsten Claude](docs/claude-implementation-handoff.md) — ausführbarer Plan mit acht Phasen und Abnahmekriterien. Claude findet den Einstieg in `CLAUDE.md`.

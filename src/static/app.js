@@ -68,7 +68,7 @@
     "link-historical": "Verbindung nur historisch belegt",
   };
   const MODE = { live: "LIVE", test: "TEST", archive: "ARCHIV", historical: "ARCHIV" };
-  const TABS = ["uebersicht", "karte", "hinweise", "protokoll", "ergebnis", "lauf", "aufgaben", "uebergabe"];
+  const TABS = ["uebersicht", "karte", "hinweise", "protokoll", "ergebnis", "lauf", "aufgaben", "uebergabe", "demo-plan"];
   const readOnly = (run) => !run || run.mode === "archive" || run.mode === "historical";
 
   function store(key, value) {
@@ -1813,11 +1813,31 @@
     if (!TABS.includes(name)) name = "uebersicht";
     S.tab = name;
     for (const id of TABS) $(`tab-${id}`).hidden = id !== name;
-    document.querySelectorAll("#tabs [data-tab]").forEach((button) => {
-      const on = button.dataset.tab === name;
+    document.querySelectorAll("#tabs [data-workflow]").forEach((button) => {
+      const on = button.dataset.tab === name ||
+        (button.dataset.workflow === "review" && ["hinweise", "protokoll", "karte"].includes(name)) ||
+        (button.dataset.workflow === "handover" && name === "aufgaben");
       button.classList.toggle("selected", on);
-      button.setAttribute("aria-current", on ? "page" : "false");
+      if (on) button.setAttribute("aria-current", "step");
+      else button.removeAttribute("aria-current");
     });
+    const secondary = $("secondaryView");
+    if (secondary) secondary.value = ["karte", "hinweise", "protokoll", "lauf", "aufgaben"].includes(name) ? name : "";
+    const context = $("workflowContext");
+    if (context) {
+      const descriptions = {
+        "demo-plan": "1 · Vorbereiten: Inventar und Testbedingungen festlegen. Danach mit „Aufnehmen“ in die Stationsübersicht.",
+        "uebersicht": "2 · Aufnehmen: USB erfassen und tatsächliche Stationen/Ereignisse beobachten. Danach „Auswerten“.",
+        "ergebnis": "3 · Auswerten: Sollbestand, Messwerte, Hinweise und Protokoll prüfen. Danach „Übergeben“.",
+        "uebergabe": "4 · Übergeben: Bericht sichern und offene Aufgaben/Verantwortliche mit der nächsten Person teilen.",
+        "karte": "Zusatzansicht: bekannte Positionen und belegte Verbindungen. Keine Funkabdeckung oder aktuelle Erreichbarkeit.",
+        "hinweise": "Zusatzansicht: Hinweise zeigen Datenprobleme und Prüfschritte, nicht automatisch die physische Ursache.",
+        "protokoll": "Zusatzansicht: Rohereignisse mit Herkunft und Zeit. Das Journal ist der Beleg für Anzeigen.",
+        "lauf": "Zusatzansicht: Laufkonfiguration und Sollbestand vor oder während eines Versuchs.",
+        "aufgaben": "Zusatzansicht: Zuständigkeiten, nächste Prüfschritte und Teamentscheidungen."
+      };
+      context.textContent = descriptions[name] || "";
+    }
     if (!keepHash) history.replaceState(null, "", `#${name}`);
     render();
     onTabShown();
@@ -1835,6 +1855,7 @@
     }
     if (S.tab === "uebergabe" && H.runId !== S.runId) loadHandover();
     if (S.tab === "karte" && map) map.render();
+    if (S.tab === "demo-plan" && window.demoPlanShown) window.demoPlanShown();
   }
 
   function rememberAuthor(name) {
@@ -1852,6 +1873,9 @@
       if (button) showTab(button.dataset.tab);
     });
     window.addEventListener("hashchange", () => showTab(location.hash.slice(1), true));
+    $("secondaryView").addEventListener("change", (event) => {
+      if (event.target.value) showTab(event.target.value);
+    });
     $("errorClose").addEventListener("click", () => showError(null));
     $("runSelect").addEventListener("change", (event) => {
       if (event.target.value) selectRun(Number(event.target.value));

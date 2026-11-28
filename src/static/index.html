@@ -6,9 +6,11 @@
     <title>Mesh Workspace – Sensorversuch</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/demo-plan.css" />
     <script defer src="/capture.js"></script>
     <script defer src="/map.js"></script>
     <script defer src="/app.js"></script>
+    <script defer src="/demo-plan.js"></script>
   </head>
   <body>
     <header class="top">
@@ -40,16 +42,23 @@
       </div>
     </section>
 
-    <nav aria-label="Ansichten" id="tabs">
-      <button type="button" data-tab="uebersicht">Übersicht</button>
-      <button type="button" data-tab="karte">Karte</button>
-      <button type="button" data-tab="hinweise">Hinweise <span id="hintCount" class="count"></span></button>
-      <button type="button" data-tab="protokoll">Protokoll</button>
-      <button type="button" data-tab="ergebnis">Ergebnis</button>
-      <button type="button" data-tab="lauf">Lauf</button>
-      <button type="button" data-tab="aufgaben">Aufgaben</button>
-      <button type="button" data-tab="uebergabe">Übergabe</button>
+    <nav aria-label="Arbeitsablauf" id="tabs" class="workflowNav">
+      <button type="button" data-workflow="prepare" data-tab="demo-plan"><span class="stepNo">1</span><span><strong>Vorbereiten</strong><small>Inventar · Funk · Wetter</small></span></button>
+      <button type="button" data-workflow="capture" data-tab="uebersicht"><span class="stepNo">2</span><span><strong>Aufnehmen</strong><small>USB · Live-Status</small></span></button>
+      <button type="button" data-workflow="review" data-tab="ergebnis"><span class="stepNo">3</span><span><strong>Auswerten</strong><small>Ergebnis · Hinweise</small></span></button>
+      <button type="button" data-workflow="handover" data-tab="uebergabe"><span class="stepNo">4</span><span><strong>Übergeben</strong><small>Aufgaben · Bericht</small></span></button>
+      <label class="workflowMore">Weitere Ansichten
+        <select id="secondaryView" aria-label="Weitere Ansichten">
+          <option value="">Auswählen …</option>
+          <option value="karte">Karte</option>
+          <option value="hinweise">Hinweise</option>
+          <option value="protokoll">Protokoll</option>
+          <option value="lauf">Laufkonfiguration</option>
+          <option value="aufgaben">Aufgaben</option>
+        </select>
+      </label>
     </nav>
+    <div id="workflowContext" class="workflowContext" aria-live="polite"></div>
 
     <section class="timeBar" aria-label="Betrachtungszeitpunkt">
       <strong>Betrachtungszeitpunkt</strong>
@@ -348,6 +357,68 @@
             <div id="workItems"></div>
           </section>
         </div>
+      </section>
+
+      <section id="tab-demo-plan" class="tab" hidden>
+        <div class="panel trafficPanel">
+          <h2>Was sendet die aktuelle Firmware tatsächlich?</h2>
+          <p>Der vorhandene Sketch sendet ein <strong>6-Byte-Funkpaket jede Sekunde</strong> bei konfigurierten <strong>4.800 bit/s</strong>. Das sind höchstens 6 B/s an Paketbytes (48 bit/s) vor Funkrahmen-Overhead; die tatsächliche Anwendungsnutzlast ist im Testformat nicht separat definiert. Das ist der Sketch-Punkt-zu-Punkt-Test, kein Mesh-Kapazitätswert und kein Nachweis für Text-/Sprach-/Bilddienste.</p>
+          <p>Mit 64 Präambelbits allein läge die rechnerische Airtime bei mindestens (48 + 64) / 4.800 = 23,3 ms je Paket — ohne weitere Funkrahmenanteile. Bei einem nominellen 1-s-Intervall sind das rechnerisch mindestens 2,33 % pro Sender, sofern der Sketch dieses Intervall unter realer Funklast hält. Mehrere Sender addieren Airtime und können kollidieren; echte Paketverluste und Durchsatz müssen gemessen werden.</p>
+          <p><strong>Antenne:</strong> kann Linkreserve und Empfangsbedingungen beeinflussen, erhöht aber nicht die Bitrate des Funkmodus. Belastbare Reichweite oder maximaler Mehrknoten-Durchsatz sind ohne bestätigte Antennen und Messlauf unbekannt. Trag hier echte Messwerte statt Schätzungen ein.</p>
+        </div>
+        <div class="banner warn" role="note">
+          <strong>Prüfstand, keine Mesh- oder Einsatzplanung.</strong>
+          Zwei Sender, die eine Basis empfängt, belegen Mehrquellenempfang — kein Relay und kein Mesh. Dieser Planer hilft nur, einen stationären Demo-Aufbau und seine Messungen nachvollziehbar zu organisieren.
+        </div>
+        <section class="panel operatorPipeline">
+          <h2>Ein Versuch, vier klare Schritte</h2>
+          <ol class="pipelineSteps">
+            <li><strong>Vorbereiten</strong><span>Demo-Umfang und bekannte Funkkonfiguration prüfen. Fehlende Daten bleiben offen; keine Inventar-Doppeleingabe.</span></li>
+            <li><strong>Aufnehmen</strong><span>Im Stations-Dashboard einen Lauf anlegen, den USB-Empfänger anschließen und echte Zeilen erfassen.</span></li>
+            <li><strong>Auswerten</strong><span>Ergebnis und Hinweise prüfen; für den Beleg das Rohprotokoll öffnen. Derzeitiger Sketch: Punkt-zu-Punkt, kein Relay/Mesh.</span></li>
+            <li><strong>Übergeben</strong><span>Lauf exportieren und im Übergabebericht offene Aufgaben/Verantwortliche festhalten.</span></li>
+          </ol>
+          <div class="controls"><button type="button" data-go-tab="uebersicht">Zum Aufnehmen</button><button type="button" data-go-tab="ergebnis">Zur Auswertung</button><button type="button" data-go-tab="uebergabe">Zur Übergabe</button></div>
+        </section>
+        <section class="panel" id="demoWeatherPanel">
+          <div class="panelHead">
+            <h2>Wetter heute am Testort</h2>
+            <label class="inline">Breite<input id="demoWeatherLat" type="number" min="-90" max="90" step="any" value="52.52" /></label>
+            <label class="inline">Länge<input id="demoWeatherLon" type="number" min="-180" max="180" step="any" value="13.405" /></label>
+            <button type="button" id="demoWeatherReload">Aktuelle Vorhersage laden</button>
+          </div>
+          <p class="hintText">Lädt aktuelle Wettermodell-Ausgabe für diese Koordinate (Online erforderlich). Sie ist Kontext, keine lokale Messung, keine Funkreichweite und keine Freigabe für Ballons. Ohne Netz wird nichts als „heute“ ausgegeben.</p>
+          <div id="demoWeatherContext" class="banner info" role="status">Noch nicht geladen.</div>
+        </section>
+        <section class="panel" id="demoWindPanel">
+          <div class="panelHead"><h2>Windmodell — optionaler Kontext</h2><label class="inline">Aufgezeichnetes Profil<select id="demoWindProfile"><option value="wind-forecast-sample.json">Offline-Beispiel</option></select></label><button type="button" id="demoWindReload">Beispielprofil laden</button></div>
+          <p class="hintText">Separates Höhenwindmodell. Es ist nicht die reale Wetterbeobachtung und verändert keine Station, Messung oder Einsatzplanung.</p>
+          <div id="demoWindContext" class="banner info" role="status">Nicht geladen.</div>
+        </section>
+        <section class="panel">
+          <h2>Gemessener Datenverkehr</h2>
+          <p class="hintText">Quote und Datenrate werden aus dem eigenen Testlauf berechnet. Die Paketquote zählt empfangene/gemeldete Testpakete. Eine Anwendungsdatenrate erscheint nur, wenn ihr definierte Nutzbytes pro Paket angebt; die 6 Bytes des aktuellen Testpakets sind nicht automatisch 6 Bytes Anwendungstext. Das ist Link-Testdurchsatz, kein Mesh-Durchsatz.</p>
+          <div class="row3">
+            <label>Gesendete Pakete<input id="demoSent" type="number" min="0" step="1" /></label>
+            <label>Gültig empfangene Pakete<input id="demoReceived" type="number" min="0" step="1" /></label>
+            <label>Messdauer (s)<input id="demoDuration" type="number" min="0.1" step="any" /></label>
+          </div>
+          <div class="row3">
+            <label>Gezählte Nutzbytes je Paket<input id="demoPayloadBytes" type="number" min="0" step="1" placeholder="Nur definierte App-Nutzlast" /></label>
+            <label>Ergebnis (berechnet)<output id="demoTrafficResult">Noch keine Messung</output></label>
+            <label>Logdatei / Beleg<input data-demo="evidence" type="text" maxlength="300" placeholder="Pfad oder Dateiname" /></label>
+          </div>
+          <p id="demoTrafficWarning" class="hintText" role="status"></p>
+        </section>
+        <section class="panel">
+          <h2>Demo-Aussage — damit die Begriffe nicht verschwimmen</h2>
+          <ul>
+            <li><strong>Aktuell:</strong> ein Sender sendet 6 Byte pro Sekunde, ein Empfänger zeigt empfangene Pakete und RSSI/LQI.</li>
+            <li><strong>Nicht im Firmware-Code:</strong> Mesh, automatische Weiterleitung, Relay, Chat/Sprachdaten und Ende-zu-Ende-Bestätigung.</li>
+            <li><strong>2 Sender + 1 Empfänger:</strong> belegt mehrere Quellen am Empfänger, aber kein Mesh.</li>
+            <li><strong>Wind:</strong> separates Modell; für die heutige Wetterlage nutze die aktuelle Vorhersage oben und notiere Abrufzeit/Ort.</li>
+          </ul>
+        </section>
       </section>
 
       <section id="tab-uebergabe" class="tab" hidden>
