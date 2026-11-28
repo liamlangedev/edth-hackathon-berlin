@@ -2,32 +2,34 @@
 
 Stand 28. November 2026, nach erneuter Prüfung des GitHub-Bestands. Der Branch [hardware/cc1101-433mhz bei c8d4a03](https://github.com/janburhoffAI/edth-hackathon-berlin/tree/c8d4a03418dca89f3bf3198c96e48a28a0bf0940/hardware/cc1101_433mhz) enthält Sender, Empfänger, Aufbauanleitung und eine Beispielausgabe. Laut README wurden auf dem Tisch 50 von 50 Nachrichten empfangen. Ein Rohmitschnitt für diese Angabe liegt in dem geprüften Dateibestand noch nicht vor. Die Hardware wurde in dieser Review-Sitzung nicht angeschlossen.
 
-## Unmittelbarer Auftrag an den Hardware-Verantwortlichen
+## Bestätigter Stand und nächster Schritt
 
-Bitte den vorhandenen Stand für den Laptopanschluss bestätigen und mit echten Aufzeichnungen übergeben.
+Der Nutzer bestätigt, dass der letzte Commit des Hardwarebranches läuft. USB mit 115200 Baud und die Bedeutung der Felder sind im vorhandenen Quellcode und der README dokumentiert. Damit kann Claude die Softwareanbindung beginnen.
 
-- [ ] Bestätigen, welcher Commit tatsächlich auf Sender und Empfänger läuft. Abweichungen zum Branch benennen. Exakte installierte RadioLib- und Boardpaketversionen nennen, damit ein zweiter Rechner denselben Stand bauen kann.
-- [ ] Einen unveränderten seriellen Mitschnitt des Empfängers einschließlich Startmeldung ablegen. Der dokumentierte Anschluss ist USB mit 115200 Baud. Im Mitschnitt eine normale Empfangsphase, Pause und Wiederaufnahme der Quelle sowie einen Quellenneustart mit Zeitnotizen erfassen.
-- [ ] Die Bedeutung der ausgegebenen Felder bestätigen. Im geprüften Sender ist `value` auf 16 Bit begrenzte Laufzeit in Sekunden. Für einen Sensorwert werden Gerät, Messgröße und Einheit benötigt. Die vorhandene Laufzeit erhält im Dashboard eine entsprechende Bezeichnung.
-- [ ] Dokumentieren, was beim Neustart und Überlauf von `counter` geschieht und ob eine ursprüngliche Neustartkennung oder UTC-Entstehungszeit vorhanden ist. Im geprüften Nachrichtenformat sind beide nicht enthalten. Die Software muss diese Grenzen für Datenalter und Duplikate kennen.
-- [ ] Den gemeinsamen Anschlussversuch unten durchführen. Liefert der heutige Aufbau nur den dokumentierten Text, beginnt die Plattform mit dessen Rohaufnahme. Das vorgeschlagene JSON-Format weiter unten bleibt ein gemeinsam abzugleichender Schnittstellenentwurf.
+### Aufgabe für Claude im Softwareteil
 
-**Erste Übergabe fertig, wenn:** Software kennt den laufenden Commit, kann den Empfänger nach Anleitung öffnen und hat eine echte Logdatei mit erklärten Feldern und Neustartverhalten. Ein tatsächlicher Sensornachweis folgt anhand eines vorhandenen Geräts. Die Sender-/Empfängerdateien auf dem geprüften Branch beschreiben eine direkte Verbindung. Weiterleitung steht dort unter den nächsten Schritten.
+- [ ] Die dokumentierten seriellen Textzeilen als Eingabe übernehmen und den ursprünglichen Text erhalten. Die bestehende Firmware ist die Referenz für das Ausgabeformat.
+- [ ] Wenn der Empfänger am Laptop verfügbar ist, einige echte Zeilen in der Plattform speichern. „Mitschnitt“ bezeichnet diese gespeicherten Ausgabezeilen. Die Softwareanbindung erhält ihren eigenen Nachweisstand.
+- [ ] Die im Code erkennbare Bedeutung der Felder im Parser und der Oberfläche abbilden.
+- [ ] Neustart und Überlauf bei der Auswertung berücksichtigen. Ein zurückgesetzter Zähler allein erlaubt keine eindeutige Unterscheidung zwischen altem Paket und neu gestarteter Quelle. Diese Unsicherheit bleibt sichtbar.
 
-Die folgende ursprüngliche Checkliste bleibt für den Abgleich der vollständigen Übergabe verfügbar. Bereits im Branch dokumentierte Angaben können mit Commitverweis übernommen werden.
+| Bestehendes Feld | Bedeutung aus dem Quellcode |
+|---|---|
+| `nodeId` | Quellenkennung des Senders |
+| `counter` | Auf 16 Bit begrenzter Nachrichtenzähler |
+| `value` | Auf 16 Bit begrenzte Laufzeit des Senders in Sekunden |
+| `RSSI`, `LQI` | Vom Empfänger ausgegebene Empfangsindikatoren |
+| `received`, `lost`, `crcErr` | Lokale Zähler des Empfängerprogramms mit dessen jeweiliger Zähllogik |
 
-## Auftrag an den Hardware-/Firmware-Verantwortlichen
+Die ursprüngliche Neustartkennung und eine UTC-Entstehungszeit sind im geprüften Paketformat nicht vorhanden. Der Parser erhält daher für diese Angaben einen unbekannten Zustand. Die dokumentierte Beispielausgabe beschreibt Laufzeit. Für eine echte Sensoransicht muss eine tatsächlich angeschlossene Messquelle mit ihrer Einheit vorliegen.
 
-Bitte den funktionierenden Stand so übergeben, dass wir die Laptop-Plattform mit echten Daten anschließen können.
+### Noch vom Hardware-Verantwortlichen gebraucht
 
-1. Die aktuell laufende Firmware auf einen eigenen Branch stellen und Branch, Commit, Build- und Flash-Befehl angeben. Die verwendeten Boards, CC1101-Module und bestätigte Verdrahtung dokumentieren.
-2. Beschreiben, was bereits praktisch funktioniert. Direkter Empfang, tatsächliche Weiterleitung und mehrere Weiterleitungsstufen jeweils mit dem vorhandenen Nachweis kennzeichnen.
-3. Einen Empfangs-ESP32 als Zugang zum Laptop benennen. Für den ersten Anschluss bevorzugen wir USB-Serial. Baudrate, Port und einige echte Ausgabezeilen mitliefern.
-4. Einen kurzen echten Empfangsmitschnitt ablegen. Dazu Quelle pausieren und wieder starten. Wenn Weiterleitung bereits läuft, ihre im Paket tatsächlich verfügbaren Informationen im Mitschnitt erklären.
-5. Verfügbare Sensoren benennen und für einen vorhandenen Sensor erklären, wo Messwert und Einheit in der Ausgabe stehen.
-6. Rückmelden, welche Felder des unten vorgeschlagenen Übergabeformats aus der bestehenden Firmware zuverlässig verfügbar sind. Fehlende Informationen bleiben als unbekannt erkennbar.
+- [ ] Benennen, welche Sensoren tatsächlich verfügbar und angeschlossen sind. Ein vorhandenes Gerät mit Messgröße und Einheit ist ausreichend für den ersten Sensoranschluss.
+- [ ] Bei Änderungen des laufenden Firmwarestands Commit oder Ausgabeänderung mitteilen.
+- [ ] Falls der Softwareteil den Empfänger nicht selbst erreichen kann, wenige echte Ausgabezeilen kopieren. Das ermöglicht den Parserabgleich während die Geräte anderweitig verwendet werden.
 
-**Die erste brauchbare Übergabe besteht aus Firmware-Commit, Startanleitung, Baudrate und echten Ausgabezeilen.** Damit kann die Softwareanbindung beginnen. Das JSON-Format ist ein Vorschlag für die Schnittstelle zum Laptop und kann gemeinsam angepasst werden.
+Zusätzliche Zellen sind als mögliche Beschaffung genannt. Zelltyp, Spannung, Kapazität und vorgesehene Zuordnung sind noch offen. Der Hardware-Verantwortliche prüft die Versorgung anhand der tatsächlich verwendeten Komponenten.
 
 ## Aufteilung der Arbeit
 
