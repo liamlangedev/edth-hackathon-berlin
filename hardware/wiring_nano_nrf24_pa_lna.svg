@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="430" viewBox="0 0 680 430" font-family="Arial, Helvetica, sans-serif">
+  <title>Arduino Nano to nRF24L01+ PA+LNA wiring (3V3 pin + 4700 uF capacitor)</title>
+  <rect x="0" y="0" width="680" height="430" fill="#FFFFFF"/>
+
+  <rect x="40" y="40" width="150" height="340" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1"/>
+  <text x="115" y="68" text-anchor="middle" font-size="14" font-weight="bold" fill="#085041">Arduino Nano</text>
+  <g font-size="12" fill="#085041" text-anchor="end">
+    <text x="178" y="104">D9</text>
+    <text x="178" y="144">D10</text>
+    <text x="178" y="184">D11</text>
+    <text x="178" y="224">D12</text>
+    <text x="178" y="264">D13</text>
+    <text x="178" y="304">3V3</text>
+    <text x="178" y="344">GND</text>
+  </g>
+
+  <rect x="470" y="40" width="170" height="340" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+  <text x="555" y="68" text-anchor="middle" font-size="14" font-weight="bold" fill="#3C3489">nRF24L01+ PA+LNA</text>
+  <text x="555" y="86" text-anchor="middle" font-size="12" fill="#534AB7">SMA antenna on top</text>
+  <g font-size="12" fill="#3C3489">
+    <text x="482" y="104">CE</text>
+    <text x="482" y="144">CSN</text>
+    <text x="482" y="184">MOSI</text>
+    <text x="482" y="224">MISO</text>
+    <text x="482" y="264">SCK</text>
+    <text x="482" y="304">VCC</text>
+    <text x="482" y="344">GND (square pad)</text>
+  </g>
+  <text x="555" y="370" text-anchor="middle" font-size="12" fill="#534AB7">IRQ: not used</text>
+
+  <g stroke="#7F77DD" stroke-width="1.5">
+    <line x1="190" y1="100" x2="470" y2="100"/>
+    <line x1="190" y1="140" x2="470" y2="140"/>
+    <line x1="190" y1="180" x2="470" y2="180"/>
+    <line x1="190" y1="220" x2="470" y2="220"/>
+    <line x1="190" y1="260" x2="470" y2="260"/>
+  </g>
+  <line x1="190" y1="300" x2="470" y2="300" stroke="#BA7517" stroke-width="2"/>
+  <line x1="190" y1="340" x2="470" y2="340" stroke="#5F5E5A" stroke-width="2"/>
+
+  <line x1="430" y1="300" x2="430" y2="316" stroke="#BA7517" stroke-width="2"/>
+  <line x1="418" y1="316" x2="442" y2="316" stroke="#BA7517" stroke-width="2"/>
+  <line x1="418" y1="324" x2="442" y2="324" stroke="#5F5E5A" stroke-width="3"/>
+  <line x1="430" y1="324" x2="430" y2="340" stroke="#5F5E5A" stroke-width="2"/>
+  <circle cx="430" cy="300" r="3" fill="#BA7517"/>
+  <circle cx="430" cy="340" r="3" fill="#5F5E5A"/>
+  <text x="404" y="316" text-anchor="end" font-size="13" font-weight="bold" fill="#444441">4700 µF 16 V</text>
+  <text x="404" y="333" text-anchor="end" font-size="12" fill="#5F5E5A">+ leg to VCC, stripe to GND</text>
+
+  <line x1="40" y1="405" x2="64" y2="405" stroke="#7F77DD" stroke-width="2"/>
+  <text x="70" y="409" font-size="12" fill="#444441">Signal (SPI)</text>
+  <line x1="180" y1="405" x2="204" y2="405" stroke="#BA7517" stroke-width="2"/>
+  <text x="210" y="409" font-size="12" fill="#444441">3.3 V</text>
+  <line x1="270" y1="405" x2="294" y2="405" stroke="#5F5E5A" stroke-width="2"/>
+  <text x="300" y="409" font-size="12" fill="#444441">Ground</text>
+</svg>
