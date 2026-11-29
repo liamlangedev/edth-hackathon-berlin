@@ -1,0 +1,4 @@
+# Runtime for the SAPIENT output of the bridge (pip install --user -r requirements.txt)
+protobuf==5.29.5
+# Only needed to regenerate sapient_msg/*_pb2.py from protos/ (see SAPIENT.md)
+grpcio-tools==1.71.0
