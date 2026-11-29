@@ -4,7 +4,7 @@ import { toLocal, toGeo, gridRef, mgrs, parseMgrs, inSector } from './geo.js';
 import { meshLinks, coverage, linkBetween, routes, aoGrid, healthyCoverage, lostCells, inPolygon, suggestPosition, jamLoss } from './model.js';
 import { createMap } from './map.js';
 import * as geom from './aogeom.js';
-import { snapshot, toCoT, toCoTEvents, toCoTFile, toGeoJSON, toKML } from './export.js';
+import { snapshot, toCoT, toCoTEvents, toCoTFile, toGeoJSON, toKML, meshPayload } from './export.js';
 import { SimSource } from './sim.js';
 import { SerialSource } from './serial.js';
 
@@ -30,6 +30,7 @@ const st = {
   deploy: null,            // { unitId, hover, pt, cov, route, armed }
   orders: new Map(),       // unitId -> { unitId, x, y, seq, acked, state }
   stations: new Map(),     // unitId -> { x, y } where the unit stood before its current / last order
+  suggested: new Map(),    // unitId -> { x, y, from } target proposed from outside (SAPIENT task), taken up in deploy
   arrived: new Set(),      // units that completed their last order (their next order starts a new "previous station")
   cmds: new Map(),         // seq -> { seq, unitId, kind, state, rtt }
   log: [],
@@ -227,6 +228,7 @@ function evalAlarms(now) {
   }
   if (st.cond.gpsJam) add('gps', 'warn', 'GPS JAMMED — UAV POSITIONS ESTIMATED');
   if (feed.on && feed.state && feed.state !== 'up') add('feed', 'warn', FEED_MSG[feed.state][0]);
+  if (sap.on && sap.state && !['UP', 'CONNECTING', 'IDLE'].includes(sap.state)) add('sap', 'warn', `SAPIENT OUTPUT ${sap.state}${sap.info && sap.info.error ? ` \u2014 ${String(sap.info.error).toUpperCase()}` : ''}`);
   const c = derived.cov;
   if (c && st.base) {
     const drop = st.base.pct - c.pct;
@@ -408,6 +410,7 @@ function renderTop() {
   if (source.sim) h += `<span>UAV LINK <b>${st.cond.starlinkOff ? 'MESH' : 'STARLINK (MESH STANDBY)'}</b></span>`;
   if (st.cond.stealth) h += '<span>BEACONS <b>OFF</b></span>';
   // The live feed is only mentioned while it is switched on.
+  if (sap.on) h += `<span>SAPIENT <b class="${sap.state && !['UP', 'CONNECTING', 'IDLE'].includes(sap.state) ? 'warn' : ''}">${sapLabel(sap.state, sap.info)}</b></span>`;
   if (feed.on) h += `<span>FEED <b class="${feed.state && feed.state !== 'up' ? 'warn' : ''}">${!feed.state ? '\u2026' : feed.state === 'up' ? 'UP' : feed.state === 'unreachable' ? 'NO BRIDGE' : 'ERROR'}</b></span>`;
   setHtml($('net'), h);
   const d = new Date();
@@ -837,7 +840,9 @@ function startDeploy(pt = null, unitId) {
   st.deploy = { unitId: id, hover: null, pt: null, cov: null, route: null, armed: false, note: '' };
   $('dpMgrs').value = ''; $('dpMgrs').classList.remove('err');
   syncDeployUi();
-  if (pt) setDeployPt(pt); else { refresh(); $('dpMgrs').focus(); }
+  const hint = !pt && id ? st.suggested.get(id) : null;     // a target proposed by a SAPIENT task
+  if (hint) { setDeployPt({ x: hint.x, y: hint.y }); st.deploy.note = `FROM ${hint.from}`; renderDeploy(); }
+  else if (pt) setDeployPt(pt); else { refresh(); $('dpMgrs').focus(); }
 }
 function cancelDeploy() {
   const d = st.deploy; if (!d) return;
@@ -953,6 +958,7 @@ function confirmDeploy() {
   if (risk && !d.armed) return;
   const u = st.units.get(d.unitId);
   sendOrder(u, d.pt, d.armed ? ` (ARMED: ${d.armedFor})` : '');
+  st.suggested.delete(u.id);
   st.sel = u.id;
   // Stay in deploy with the next unit that has no order; Esc leaves.
   st.deploy = { unitId: nextFreeUnit(u.id), hover: null, pt: null, cov: null, route: null, armed: false, note: '' };
@@ -1037,12 +1043,12 @@ function exportAs(fmt) {
 }
 function showExport(on) { $('exportMenu').hidden = !on; $('btnExport').setAttribute('aria-expanded', String(on)); }
 $('btnExport').addEventListener('click', () => showExport($('exportMenu').hidden));
-$('exportMenu').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.fmt) { exportAs(b.dataset.fmt); showExport(false); $('btnExport').focus(); } });
+$('exportMenu').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.fmt === 'sapient') { exportSapientJson(); showExport(false); $('btnExport').focus(); } else if (b && b.dataset.fmt) { exportAs(b.dataset.fmt); showExport(false); $('btnExport').focus(); } });
 document.addEventListener('pointerdown', (e) => { if (!$('exportMenu').hidden && !e.target.closest('#exportMenu, #btnExport')) showExport(false); });
 
 // FEED: post the picture to the local bridge once a second; it relays CoT to TAK and serves GeoJSON.
 // Simulated units are never transmitted unless the page was opened with ?simfeed=1.
-const feed = { on: false, state: null, timer: null, lostSent: new Set() };
+const feed = { on: false, state: null, lostSent: new Set() };
 const FEED_MSG = {
   up: ['FEED UP — COT TO 239.2.3.1:6969, GEOJSON ON :5191', ''],
   unreachable: ['FEED: BRIDGE NOT REACHABLE — START bridge/cot_bridge.py', 'warn'],
@@ -1050,35 +1056,104 @@ const FEED_MSG = {
   multicast: ['FEED: BRIDGE UP BUT MULTICAST SEND FAILED — CHECK NETWORK / --iface (GEOJSON STILL SERVED)', 'warn'],
   error: ['FEED: BRIDGE ANSWERED WITH AN ERROR', 'warn'],
 };
-async function feedTick() {
-  const s = snap();
-  // A lost unit is sent once more (so receivers see it marked LOST), then left to go stale.
-  const cot = [];
-  for (const e of toCoTEvents(s, { staleS: FEED.staleS })) {
-    if (!e.lost) feed.lostSent.delete(e.uid);
-    else if (feed.lostSent.has(e.uid)) continue;
-    else feed.lostSent.add(e.uid);
-    cot.push(e.xml);
+// One post per second carries whatever is switched on: CoT + GeoJSON (LIVE FEED) and / or the mesh
+// picture for the SAPIENT nodes. The answer tells how SAPIENT is doing and brings its tasks.
+const sap = { on: false, state: null, info: null, seenTasks: new Set() };
+const BRIDGE = FEED.url.replace(/\/snapshot$/, '');
+let bridgeTimer = null;
+async function bridgeTick() {
+  if (!feed.on && !sap.on) return;
+  const s = snap(), body = {};
+  if (feed.on) {
+    // A lost unit is sent once more (so receivers see it marked LOST), then left to go stale.
+    body.cot = [];
+    for (const e of toCoTEvents(s, { staleS: FEED.staleS })) {
+      if (!e.lost) feed.lostSent.delete(e.uid);
+      else if (feed.lostSent.has(e.uid)) continue;
+      else feed.lostSent.add(e.uid);
+      body.cot.push(e.xml);
+    }
+    body.geojson = toGeoJSON(s, { cells: 'degraded' });
   }
-  let state;
+  if (sap.on) body.mesh = meshPayload(s, [...alarms.values()], params.get('simfeed'));
+  let state, answer = null;
   try {
-    const r = await fetch(FEED.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cot, geojson: toGeoJSON(s, { cells: 'degraded' }) }) });
+    const r = await fetch(FEED.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) });
     state = r.ok ? 'up' : r.status === 403 ? 'forbidden' : r.status === 502 ? 'multicast' : 'error';
+    answer = await r.json().catch(() => null);
   } catch { state = 'unreachable'; }
-  if (!feed.on) return;
-  if (state !== feed.state) log('SYS', FEED_MSG[state][0], state === 'up' && feed.state ? 'recover' : FEED_MSG[state][1]);
-  feed.state = state;
-  syncFeedBtn();
+  if (feed.on) {
+    if (state !== feed.state) log('SYS', FEED_MSG[state][0], state === 'up' && feed.state ? 'recover' : FEED_MSG[state][1]);
+    feed.state = state;
+  }
+  if (sap.on) {
+    const info = answer && answer.sapient;
+    const st2 = state === 'unreachable' ? 'NO BRIDGE' : state === 'forbidden' ? 'ERROR' : info ? info.state : 'ERROR';
+    if (st2 !== sap.state) log('SYS', `SAPIENT: ${sapLabel(st2, info)}${info && info.error && st2 !== 'UP' ? ` \u2014 ${String(info.error).toUpperCase()}` : ''}`, st2 === 'UP' ? (sap.state ? 'recover' : '') : st2 === 'CONNECTING' || st2 === 'IDLE' ? '' : 'warn');
+    sap.state = st2; sap.info = info || null;
+    for (const t of (info && info.tasks) || []) sapientTask(t);
+  }
+  syncFeedBtn(); syncSapBtn();
+}
+function syncBridgeTimer() {
+  clearInterval(bridgeTimer); bridgeTimer = null;
+  if (feed.on || sap.on) { bridgeTick(); bridgeTimer = setInterval(bridgeTick, FEED.periodMs); }
 }
 function setFeed(on) {
   if (on && source.sim && !params.get('simfeed')) {
-    log('SYS', 'FEED BLOCKED: SIMULATED DATA IS NOT TRANSMITTED — OPEN WITH ?simfeed=1 TO OVERRIDE (SENT AS SIM-...)', 'warn');
+    log('SYS', 'FEED BLOCKED: SIMULATED DATA IS NOT TRANSMITTED \u2014 OPEN WITH ?simfeed=1 TO OVERRIDE (SENT AS SIM-...)', 'warn');
     return;
   }
   feed.on = on; feed.state = null; feed.lostSent.clear();
-  clearInterval(feed.timer);
   syncFeedBtn();
-  if (on) { feedTick(); feed.timer = setInterval(feedTick, FEED.periodMs); } else log('SYS', 'FEED OFF');
+  if (!on) log('SYS', 'FEED OFF');
+  syncBridgeTimer();
+}
+
+// SAPIENT (BSI Flex 335 v2.0): the bridge presents every relay as an edge node to a fusion node.
+const sapLabel = (state, info) => (state === 'UP' ? `UP ${info.nodes_up} NODES` : state === 'CONNECTING' ? `CONNECTING ${info.nodes_up}/${info.nodes}` : state === 'IDLE' ? 'CONNECTING' : state || '\u2026');
+function setSapient(on) {
+  if (on && source.sim && !params.get('simfeed')) {
+    log('SYS', 'SAPIENT BLOCKED: SIMULATED DATA IS NOT TRANSMITTED \u2014 OPEN WITH ?simfeed=1 TO OVERRIDE (SENT AS SIM ...)', 'warn');
+    return;
+  }
+  sap.on = on; sap.state = null; sap.info = null;
+  syncSapBtn();
+  if (!on) log('SYS', 'SAPIENT OFF');
+  syncBridgeTimer();
+}
+function syncSapBtn() {
+  const b = $('btnSapient'), blocked = source.sim && !params.get('simfeed');
+  const target = sap.info && sap.info.target ? `  \u2192 ${sap.info.target}` : '';
+  b.textContent = `SAPIENT: ${blocked ? 'BLOCKED (SIMULATED DATA)' : !sap.on ? 'OFF' : sapLabel(sap.state, sap.info)}${sap.on ? target : ''}`;
+  b.setAttribute('aria-pressed', String(sap.on));
+  b.classList.toggle('down', sap.on && !!sap.state && !['UP', 'CONNECTING', 'IDLE'].includes(sap.state));
+  b.classList.toggle('blocked', blocked);
+}
+// A task from the fusion node: logged once; a MOVE_TO becomes a suggestion the operator can take up.
+function sapientTask(t) {
+  if (sap.seenTasks.has(t.task_id)) return;
+  sap.seenTasks.add(t.task_id);
+  const u = st.units.get(t.unit), p = t.lat != null ? toLocal(t.lat, t.lon) : null;
+  if (t.accepted && u && p && inSector(p.x, p.y)) {
+    st.suggested.set(u.id, { x: p.x, y: p.y, from: 'SAPIENT TASK' });
+    log('SAP', `TASK ${t.command.toUpperCase().replace('_', ' ')} ${u.id} \u2192 ${mgrs(p.x, p.y)} \u2014 SELECT ${u.id}, PRESS R TO REVIEW AND SEND`, 'warn');
+  } else log('SAP', `TASK ${String(t.command || t.control).toUpperCase()} FOR ${t.unit} ${t.accepted ? 'ACCEPTED' : 'REFUSED (NOT SUPPORTED)'}`);
+}
+$('btnSapient').addEventListener('click', () => setSapient(!sap.on));
+// The current message set in the protobuf JSON mapping, built by the bridge (nothing is transmitted).
+async function exportSapientJson() {
+  const s = snap();
+  try {
+    const r = await fetch(`${BRIDGE}/sapient/preview`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ mesh: meshPayload(s, [...alarms.values()], true) }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    const name = `meshc2-${dtg(new Date(s.time))}.sapient.json`;
+    download(name, JSON.stringify(j, null, 1), 'application/json');
+    log('SYS', `EXPORTED ${name} (${j.messages.length} SAPIENT MESSAGES)`);
+  } catch (err) {
+    log('SYS', `SAPIENT JSON NEEDS THE BRIDGE (bridge/cot_bridge.py): ${String(err.message || err).toUpperCase()}`, 'warn');
+  }
 }
 // The button itself says what the feed is doing.
 function syncFeedBtn() {
@@ -1089,7 +1164,7 @@ function syncFeedBtn() {
   b.classList.toggle('blocked', blocked);
 }
 $('btnFeed').addEventListener('click', () => setFeed(!feed.on));
-syncFeedBtn();
+syncFeedBtn(); syncSapBtn();
 if (source.sim && !params.get('simfeed')) $('btnFeed').title = 'Blocked for simulated data. Open the page with ?simfeed=1 to transmit SIM- prefixed units.';
 
 // ---------- input ----------
@@ -1338,6 +1413,7 @@ if (params.get('night')) setNight(true);
 if (params.get('gps')) setCond('gpsJam', true);
 if (params.get('jam')) setCond('jammer', true);
 if (params.get('feed')) setTimeout(() => setFeed(true), 2500);
+if (params.get('sapient')) setTimeout(() => setSapient(true), 2500);
 if (params.get('stealth')) setCond('stealth', true);
 if (params.get('starlink')) setCond('starlinkOff', false);
 if (params.get('fail') && source.sim) setTimeout(() => params.get('fail').split(',').forEach((id) => source.fail(id)), 1500);

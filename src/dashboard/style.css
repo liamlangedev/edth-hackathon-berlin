@@ -95,9 +95,10 @@ button.tag { color: var(--hi); border-color: var(--text); }
 #top > .grow { flex: 1 1 0; }
 #top button { min-height: 2.4rem; }
 .menuwrap { position: relative; }
-#btnFeed.blocked { color: var(--dim); }
-#btnFeed { border-top: 1px solid var(--line2) !important; justify-content: flex-start !important; }
-#exportMenu { position: absolute; z-index: 7; top: calc(100% + .3rem); right: 0; min-width: 17rem; display: flex; flex-direction: column; background: var(--panel2); border: 1px solid var(--accent); }
+#btnFeed.blocked, #btnSapient.blocked { color: var(--dim); }
+#btnFeed, #btnSapient { border-top: 1px solid var(--line2) !important; justify-content: flex-start !important; }
+#btnSapient.down { color: var(--on-warn); background: var(--warn); }
+#exportMenu { position: absolute; z-index: 7; top: calc(100% + .3rem); right: 0; min-width: 21rem; display: flex; flex-direction: column; background: var(--panel2); border: 1px solid var(--accent); }
 #exportMenu button { border: 0; border-bottom: 1px solid var(--line); justify-content: space-between; gap: 1.5rem; }
 #exportMenu button span { color: var(--dim); }
 #exportMenu button:hover { background: var(--row-sel); }

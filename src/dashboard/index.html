@@ -21,7 +21,9 @@
       <button type="button" data-fmt="cot">CoT XML <span>TAK / ATAK</span></button>
       <button type="button" data-fmt="geojson">GeoJSON <span>GIS, web maps</span></button>
       <button type="button" data-fmt="kml">KML <span>Google Earth, ATAK</span></button>
+      <button type="button" data-fmt="sapient" title="The SAPIENT messages the current picture maps to, as protobuf JSON (needs the bridge; nothing is sent)">SAPIENT JSON <span>inspect</span></button>
       <button type="button" id="btnFeed" title="Send the live picture to the CoT bridge (TAK multicast + GeoJSON feed)">LIVE FEED: OFF</button>
+      <button type="button" id="btnSapient" title="Present the mesh as SAPIENT (BSI Flex 335 v2.0) edge nodes to the fusion node the bridge was started with (--sapient host:port)">SAPIENT: OFF</button>
     </div>
   </span>
   <button type="button" id="btnNight" aria-pressed="false" title="Night mode: low-luminance display (N)">NIGHT</button>
