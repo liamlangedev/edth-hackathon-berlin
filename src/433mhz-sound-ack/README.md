@@ -1,6 +1,18 @@
 # 433 MHz alarm chain with ACK: 3 ESP boards (EDTH Berlin)
 
-**Status: working (28 Nov 2026).** A sound is detected on node 1, node 2 confirms and forwards it, node 3 (base station) confirms it, prints it on the serial monitor, and (web version) shows it on a web page with a history.
+**Status: tested and working (28 and 29 Nov 2026).** All 3 boards work together. A sound is detected on node 1, node 2 confirms and forwards it, node 3 (base station) confirms it, prints it on the serial monitor, shows it on a web page with a history and an alarm banner with a beep, and shows it on its small built-in OLED screen.
+
+What was tested on the real hardware (3 boards, 3 USB ports, 3 serial monitors):
+
+| Step | Result |
+|---|---|
+| Node 1 hears a sound | prints `Sound #n`, `try 1`, `CONFIRMED: receiver took the message` |
+| Node 2 receives it | ACKs node 1, prints `TAKEN`, forwards, prints `FORWARDED: base station took it` |
+| Node 3 receives it | ACKs node 2, prints `REQUEST from node 2 ...` with a running total |
+| Web page (Chrome, same Wi-Fi) | new row, red blinking "SOUND HEARD" banner, beep |
+| OLED screen on node 3 | `WAITING...`, then `SOUND!` for 5 seconds, IP address on the bottom line |
+
+The full chain ran with the sound number counting up (more than 10 sounds in one test) and no lost message.
 
 ```mermaid
 flowchart LR
@@ -46,6 +58,19 @@ Notes:
 - If the Wi-Fi is lost, the board retries every 10 seconds. The radio keeps working while it waits.
 - Tested on 28 Nov 2026 with the Windows Mobile Hotspot of the PC (addresses 192.168.137.x).
 - The serial-only sketch `433MHz_BASE_STATION_ESP32/` stays as the safe backup. It has no Wi-Fi code.
+
+## Alert + OLED version (node 3, newest)
+
+The sketch `433MHz_BASE_STATION_WEB_ALERT_OLED/` is the web version plus two things:
+
+1. **Alert page.** The page updates itself every second (no reload). When a new sound arrives, a big red `SOUND HEARD` banner blinks for 6 seconds. Click `Turn sound alert ON` once on the page, then the browser also plays a beep for every new sound (browsers only allow sound after a click).
+2. **OLED screen.** The small screen built into the TTGO shows a notification: `STARTING`, then `WAITING...` with moving dots, then `SOUND!` for 5 seconds (node, sound number, RSSI), then back to `WAITING...`. The bottom line shows the IP address, or `NO WIFI`. The title line shows `BASE STATION` and the number of requests taken (`N:`).
+
+How it works: the ACK is sent first, then the screen is updated, so the screen never slows the radio. The sketch has its own small OLED driver (no library). It searches the screen by itself at start (pins and I2C address) and prints `OLED found: SDA=5 SCL=4 address=0x3C`. If no screen is found, everything else still works.
+
+**Important: GPIO 5 is used twice on this TTGO.** The OLED data line (SDA) is on GPIO 5 and the OLED clock (SCL) on GPIO 4. GPIO 5 is also the CC1101 chip select (CSN). Without a fix the screen froze on the first message (`RADIO...` and `NO WIFI`) because the radio took pin 5 after it started. The sketch fixes this: before each screen update it gives pin 5 to the I2C bus (`oledBusOn`), and afterwards it puts pin 5 back as CSN = high (`oledBusOff`). Tested: radio, web page and screen all work together. If you want to avoid the sharing completely, move the CSN wire to a free GPIO and change `PIN_CSN` in the sketch.
+
+Use this version if you want the screen and the alert. The earlier versions stay in the repo as backups.
 
 ## Hardware
 
@@ -99,7 +124,7 @@ On the NodeMCU never use the pins SK, SO, SC, S1, S2, S3: they connect to the fl
 | MISO | GPIO 19 |
 | GDO2 | GPIO 21 |
 
-The OLED on this board uses GPIO 4, 15 and 16, so those pins are not used for the radio.
+The OLED on this board was found by the sketch on **SDA = GPIO 5, SCL = GPIO 4, address 0x3C** (not the usual 4/15/16). GPIO 5 is also the radio CSN, see the section above. GPIO 4 is not used for the radio on node 3.
 
 **Power on the TTGO.** This board has no pin labelled 3V3. We measured the voltage on its VCC pin before connecting the radio: VCC to 1 kOhm to GPIO 34, GPIO 34 to 2 kOhm to GND, then read the raw ADC value. The reading was steady at 2512 (a 5 V pin would read about 3500 to 4095), so VCC is 3.3 V on this board. **Check your own board the same way. On other ESP32 boards (for example the MiniKit) the pin labelled VCC is 5 V and will destroy the CC1101.**
 
@@ -131,7 +156,7 @@ Six bytes, packed:
 - Sound threshold: analog level above **50** on A0 (`SOUND_THRESHOLD`). Quiet readings were about 15 to 41, so about 60 may be safer if it triggers without sound. The comment in the transmitter sketch still says "quiet is about 15".
 - ACK wait: 1500 ms, max tries: 5, cooldown after a sent message: 3000 ms.
 
-## Test result (28 Nov 2026)
+## Test result (28 Nov 2026, serial version)
 
 Base station serial monitor (TTGO, COM12, 115200 baud):
 
@@ -153,6 +178,7 @@ The base station received 14 requests (`total=14`), with RSSI about -24 to -28 d
 - `433MHz_RECEIVER_ACK/`: node 2, receiver that ACKs node 1 and forwards to node 3 (ESP32)
 - `433MHz_BASE_STATION_ESP32/`: node 3, base station that ACKs node 2 and prints the request (TTGO). Serial only, working backup.
 - `433MHz_BASE_STATION_WEB/`: node 3, same as above plus a web page on your Wi-Fi (TTGO). Set your own Wi-Fi name and password first.
+- `433MHz_BASE_STATION_WEB_ALERT_OLED/`: node 3, newest. Web page with alarm banner and beep, plus messages on the built-in OLED screen (TTGO). Set your own Wi-Fi name and password first. Tested on 29 Nov 2026.
 - `two-board-version/`: the first, simpler version (transmitter, receiver without forwarding). It worked on 28 Nov 2026 and is kept as a backup.
 
 ## How to run
@@ -162,6 +188,10 @@ The base station received 14 requests (`total=14`), with RSSI about -24 to -28 d
 3. Make a sound near the sensor. Node 1 prints `CONFIRMED`, node 2 prints `TAKEN` then `FORWARDED`, node 3 prints `REQUEST from node 2 ...`.
 
 ## Notes and lessons
+
+- **Node 3 IP address.** It changes between restarts (seen 192.168.137.241, .5, .252, .243). Read the current one on the OLED bottom line or on the serial monitor. Open the serial monitor first, then tap EN to see the start text.
+- **Arduino IDE.** The first compile of a new sketch window can take about 9 minutes (the IDE indexes the ESP32 core). Later compiles are much faster. Two IDE windows with a serial monitor on the same port block the upload: close the old one first.
+- **Serial monitor and reset.** Opening the serial monitor resets most ESP boards. A monitor opened after the reset misses the start text, so tap EN.
 
 - **TTGO upload:** it needs download mode. Hold BOOT, tap EN, and keep holding BOOT until the IDE shows `Writing`. The IDE compiles first and then connects, so hold BOOT through the compile too. If you see `Wrong boot mode detected (0x17)`, try again. After the upload, close and reopen the serial monitor and tap EN to see the boot text.
 - `Radio start failed, code -2`: the CC1101 does not answer on SPI. Check the radio power first (3.3 V, no big series resistor), then GND, CSN, MISO and the other wires.
