@@ -72,16 +72,14 @@ that branch.
 | [`system.png`](renders/system.png) | The complete system: four-box drop rig next to the base station |
 | [`rig.png`](renders/rig.png) | Four-box drop rig, two modules plus bridge, two servos |
 | [`base.png`](renders/base.png) | Base station housing: OLED window, antenna on top, mast holder |
-| [`dart.png`](renders/dart.png) | Dart v8: nose with rod, electronics bay, fins, parachute hood |
 
 <p align="center">
   <img src="renders/system.png" alt="Complete system" width="100%">
 </p>
 
 <p align="center">
-  <img src="renders/base.png" alt="Base station" width="24%">
-  <img src="renders/rig.png" alt="Drop rig" width="40%">
-  <img src="renders/dart.png" alt="Dart v8" width="33%">
+  <img src="renders/base.png" alt="Base station" width="28%">
+  <img src="renders/rig.png" alt="Drop rig" width="46%">
 </p>
 
 **State:** rendered and simulated, not printed and not flown.

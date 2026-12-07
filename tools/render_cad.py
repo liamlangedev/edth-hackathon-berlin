@@ -72,21 +72,96 @@ def look(eye, tgt, up=(0, 0, 1)):
     M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = r, u, -f, eye
     return M
 
+def _ssao(color, depth, strength=0.75, radius_px=26, bias=0.0015):
+    """Screen-space ambient occlusion from the depth buffer.
+
+    Objects that touch each other get a dark seam; exposed surfaces stay clean.
+    depth: float32 metres, 0 = background.
+    """
+    from PIL import Image, ImageFilter
+    from scipy.ndimage import maximum_filter
+    h, w = depth.shape
+    z = np.where(depth > 0, depth, 0).astype(np.float32)
+    near = (z > 0) & (z == maximum_filter(z, size=radius_px))
+    occ = near.astype(np.float32)
+    occ = np.asarray(Image.fromarray((occ * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius_px / 2)), dtype=np.float32) / 255.0
+    ao = 1.0 - strength * np.clip(occ - bias, 0, 1)
+    ao[depth <= 0] = 1.0
+    return ao
+
+
+def finish(img_rgba, depth, floor_y, sheet_soft=0.62):
+    """Background, soft shadows, reflection and vignette compositing."""
+    W, H = img_rgba.size
+    img = img_rgba
+    alpha = np.asarray(img)[:, :, 3].astype(np.float32) / 255.0
+
+    # --- background: vertical gradient + radial glow
+    yy = np.linspace(0, 1, H)[:, None, None]
+    bg = (np.array(BG_TOP)[None, None, :] * (1 - yy) + np.array(BG_BOTTOM)[None, None, :] * yy)
+    bg = np.repeat(bg, W, axis=1)
+    gx, gy = np.meshgrid(np.linspace(-1, 1, W), np.linspace(-1, 1, H))
+    rad = np.exp(-2.2 * (gx ** 2 + (gy * 0.72 + 0.12) ** 2))
+    for i, c in enumerate(GLOW):
+        bg[:, :, i] += rad * 255 * c
+    canvas = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+
+    mask = Image.fromarray((alpha * 255).astype(np.uint8))
+    ys = np.where(alpha.max(1) > 0.02)[0]
+    bottom = int(ys.max()) if len(ys) else H
+    depth_scale = 2600.0
+
+    # --- contact shadow as a very soft black sprite under the object (no hard edge possible)
+    cs = Image.new("L", (W, H), 0)
+    cs.paste(mask, (0, 0))
+    flat_h = max(90, int(H * 0.30))
+    cs = cs.filter(ImageFilter.GaussianBlur(70)).resize((W, flat_h), Image.LANCZOS)
+    cs = cs.filter(ImageFilter.GaussianBlur(30)).point(lambda v: int(v * sheet_soft))
+    sprite = Image.new("RGBA", (W, flat_h), (0, 0, 0, 0))
+    sprite.putalpha(cs)
+    canvas.alpha_composite(sprite, (0, bottom - int(flat_h * 0.62)))
+
+    # --- floor reflection, faded out quickly
+    if REFLECT:
+        flip = img.transpose(Image.FLIP_TOP_BOTTOM)
+        arr = np.asarray(flip).astype(np.float32)
+        fade = (np.linspace(REFLECT, 0.0, H) ** 2)[:, None]
+        arr[:, :, 3] *= fade
+        arr[:, :, :3] *= 0.5
+        refl = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA").filter(ImageFilter.GaussianBlur(6))
+        canvas.alpha_composite(refl, (0, bottom - (H - bottom)))
+
+    canvas.alpha_composite(img, (0, 0))
+
+    # --- vignette
+    vx, vy = np.meshgrid(np.linspace(-1, 1, W), np.linspace(-1, 1, H))
+    vig = 1.0 - 0.42 * np.clip((vx ** 2 * 0.9 + vy ** 2 * 0.75) - 0.25, 0, 2) ** 1.2
+    arr = np.asarray(canvas).astype(np.float32)
+    arr[:, :, :3] *= vig[:, :, None]
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA").convert("RGB")
+
+
+def depth_norm(depth):
+    return depth
+
+
 def render(items, path_out, az, el, margin=1.18, fov=30, W=2400, H=1500,
-           target_bias=(0, 0, 0), floor=True, shadow=0.55, reflect=0.22,
-           glow=(0.10, 0.22, 0.16), zoom=1.0, fit_items=None, alpha=1.0):
-    # --- scene bounds
+           target_bias=(0, 0, 0), floor=True, shadow=0.62, reflect=0.20,
+           glow=(0.10, 0.22, 0.16), zoom=1.0, fit_items=None, alpha=1.0,
+           ao=0.62, exposure=1.0):
+    global GLOW, REFLECT
+    GLOW, REFLECT = glow, reflect
     lo = np.min([m.bounds[0] for _, m, _ in items], axis=0)
     hi = np.max([m.bounds[1] for _, m, _ in items], axis=0)
     center = (lo + hi) / 2 + np.array(target_bias)
     radius = float(np.linalg.norm(hi - lo)) / 2
 
-    sc = pyrender.Scene(bg_color=[0, 0, 0, 0], ambient_light=[0.13, 0.14, 0.13])
+    sc = pyrender.Scene(bg_color=[0, 0, 0, 0], ambient_light=[0.30, 0.31, 0.30])
     for name, m, c in items:
         mat = mat_for(name, c)
         if alpha < 1.0:
             mat.baseColorFactor = [*mat.baseColorFactor[:3], alpha]
-            mat.alphaMode = 'BLEND'
+            mat.alphaMode = "BLEND"
         sc.add(pyrender.Mesh.from_trimesh(m, material=mat, smooth=True))
 
     a, e = math.radians(az), math.radians(el)
@@ -95,7 +170,7 @@ def render(items, path_out, az, el, margin=1.18, fov=30, W=2400, H=1500,
     eye = center + d * direction
     pose = look(eye, center)
 
-    # auto-fit: project a vertex sample, fit the silhouette into the frame and centre it
+    # auto-fit against a vertex sample
     samples = []
     for _, m, _ in (fit_items or items):
         v = np.asarray(m.vertices)
@@ -104,7 +179,7 @@ def render(items, path_out, az, el, margin=1.18, fov=30, W=2400, H=1500,
     pts = np.vstack(samples)
     tan_h = math.tan(math.radians(fov / 2))
     aspect = W / H
-    for _ in range(4):
+    for _ in range(5):
         V = np.linalg.inv(pose)
         p = pts @ V[:3, :3].T + V[:3, 3]
         z = np.maximum(-p[:, 2], 1e-6)
@@ -123,77 +198,53 @@ def render(items, path_out, az, el, margin=1.18, fov=30, W=2400, H=1500,
         right = np.array(pose)[:3, 0]
         up = np.array(pose)[:3, 1]
         shift = right * (cx * tan_h * aspect * d) + up * (cy * tan_h * d)
-        # keep the camera looking along the same direction, move the whole rig
         center = center + shift
         eye = eye + shift
         pose = look(eye, center)
+
     cam = pyrender.PerspectiveCamera(yfov=math.radians(fov))
     sc.add(cam, pose=pose)
 
-    # three-point light rig, relative to the camera
     def dir_light(vec, intensity, color):
         pos = center + np.array(vec, float) * radius
         sc.add(pyrender.DirectionalLight(intensity=intensity, color=color), pose=look(pos, center))
 
-    key_dir = np.array([math.cos(e) * math.cos(a - 0.7), math.cos(e) * math.sin(a - 0.7), math.sin(e) + 0.55])
-    dir_light(key_dir, 3.0, (1.0, 0.96, 0.90))
-    dir_light([-math.cos(e) * math.sin(a), math.cos(e) * math.cos(a), 0.35], 0.85, (0.55, 0.72, 1.0))
-    dir_light([-math.cos(e) * math.cos(a), -math.cos(e) * math.sin(a), 0.15], 1.45, (0.55, 0.9, 0.95))
+    # big, soft key light from above-front, gentle cool fill, soft green rim from behind
+    key_dir = np.array([math.cos(e) * math.cos(a - 0.55), math.cos(e) * math.sin(a - 0.55), math.sin(e) + 1.15])
+    dir_light(key_dir, 2.1, (1.0, 0.97, 0.93))
+    dir_light([-math.cos(e) * math.sin(a), math.cos(e) * math.cos(a), 0.55], 0.75, (0.58, 0.72, 0.95))
+    dir_light([-math.cos(e) * math.cos(a), -math.cos(e) * math.sin(a), 0.35], 1.05, (0.62, 0.9, 0.98))
+    dir_light([-direction[0], -direction[1], direction[2] * 0.5], 0.8, (1.0, 0.98, 0.95))
 
     r = pyrender.OffscreenRenderer(int(W * SS), int(H * SS))
     color, depth = r.render(sc, flags=pyrender.RenderFlags.RGBA)
-    img = Image.fromarray(color, "RGBA").resize((W, H), Image.LANCZOS)
-    alpha = np.asarray(img)[:, :, 3].astype(np.float32) / 255.0
+    color = color.astype(np.float32)
 
-    # --- projected floor line: lowest visible point of the object
-    ys = np.where(alpha.max(1) > 0.02)[0]
+    # ambient occlusion from the depth buffer
+    if ao > 0:
+        ao_map = _ssao(color, depth, strength=ao)
+        ao_map = np.repeat(ao_map[:, :, None], 3, axis=2)
+        color[:, :, :3] *= ao_map
+
+    # gentle highlight roll-off instead of hard clipping
+    x = color[:, :, :3] / 255.0
+    x = np.where(x > 0.80, 0.80 + (1 - np.exp(-(x - 0.80) * 2.6)) * 0.20, x) * exposure
+    color[:, :, :3] = np.clip(x, 0, 1) * 255
+    color[:, :, 3] = color[:, :, 3]
+
+    img = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8), "RGBA").resize((W, H), Image.LANCZOS)
+    al = np.asarray(img)[:, :, 3]
+    ys = np.where(al.max(1) > 2)[0]
     floor_y = int(ys.max()) if len(ys) else H
-
-    # --- background: vertical gradient + radial glow
-    yy = np.linspace(0, 1, H)[:, None, None]
-    bg = (np.array(BG_TOP)[None, None, :] * (1 - yy) + np.array(BG_BOTTOM)[None, None, :] * yy)
-    bg = np.repeat(bg, W, axis=1)
-    gx, gy = np.meshgrid(np.linspace(-1, 1, W), np.linspace(-1, 1, H))
-    rad = np.exp(-2.2 * (gx ** 2 + (gy * 0.72 + 0.12) ** 2))
-    for i, c in enumerate(glow):
-        bg[:, :, i] += rad * 255 * c
-    bg = np.clip(bg, 0, 255)
-    canvas = Image.fromarray(bg.astype(np.uint8), "RGB").convert("RGBA")
-
-    # --- soft contact shadow from the object silhouette
-    if floor:
-        sh = Image.new("L", (W, H), 0)
-        mask = Image.fromarray((alpha * 255).astype(np.uint8))
-        sh.paste(mask, (0, 0))
-        sh = sh.filter(ImageFilter.GaussianBlur(22))
-        sh = sh.point(lambda v: int(v * shadow))
-        shadow_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        shadow_layer.putalpha(sh)
-        # squash the shadow toward the floor line
-        shadow_layer = shadow_layer.resize((int(W * 1.02), int(H * 0.55)), Image.LANCZOS)
-        canvas.alpha_composite(shadow_layer, (-int(W * 0.01), floor_y - int(H * 0.55) + int(H * 0.16)))
-
-    # --- fake floor reflection
-    if reflect:
-        flip = img.transpose(Image.FLIP_TOP_BOTTOM)
-        arr = np.asarray(flip).astype(np.float32)
-        h = arr.shape[0]
-        fade = np.linspace(reflect, 0.0, h)[:, None]
-        arr[:, :, 3] *= fade
-        arr[:, :, :3] *= 0.55
-        refl = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
-        refl = refl.filter(ImageFilter.GaussianBlur(3))
-        canvas.alpha_composite(refl, (0, floor_y - (H - floor_y)))
-
-    canvas.alpha_composite(img, (0, 0))
-
-    # --- vignette
-    vx, vy = np.meshgrid(np.linspace(-1, 1, W), np.linspace(-1, 1, H))
-    vig = 1.0 - 0.45 * np.clip((vx ** 2 * 0.9 + vy ** 2 * 0.75) - 0.25, 0, 2) ** 1.2
-    arr = np.asarray(canvas).astype(np.float32)
-    arr[:, :, :3] *= vig[:, :, None]
-    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA").convert("RGB").save(path_out, optimize=True)
+    if not floor:
+        floor_y = H
+    finish(img, depth, floor_y, sheet_soft=shadow).save(path_out, optimize=True)
     print("wrote", path_out)
+
+
+def _ssao_unused():
+    pass
+
 
 if __name__ == "__main__":
     print("module")

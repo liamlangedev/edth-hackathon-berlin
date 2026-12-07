@@ -35,7 +35,7 @@ quickly — and a platform that does not just show "live", but distinguishes *ex
 | **Laptop platform** | [`src/server.py`](src/server.py) | Local service (Python, standard library only): USB capture, SQLite, expected inventory, sensor and station view, topology, export/replay, work items |
 | **Operator view** | [`src/dashboard/`](src/dashboard/README.md) | Standalone map prototype: MGRS, AO, coverage, alarms, deploy orders, CoT/GeoJSON/KML, SAPIENT bridge |
 | **Wind drift** | [`src/wind.py`](src/wind.py) | Modelled balloon track and release times from upper-air wind data — explicitly a model, not a measurement |
-| **CAD / drop rig** | `feature/drop-design-v3` · [renders](demo/renders/) | Enclosures, drop rig and dart; rendered, not printed and not flown |
+| **CAD / drop rig** | `feature/drop-design-v3` · [renders](demo/renders/) | Sensor box, four-box drop rig and base station housing; rendered, not printed and not flown |
 | **Pitch** | [`pitch/SEED_pitch_deck.pptx`](pitch/) | Slide deck with pictures and a product video |
 
 ## How it fits together
@@ -114,9 +114,8 @@ More: <a href="demo/">demo/</a></sub></p>
 </p>
 
 <p align="center">
-  <img src="demo/renders/base.png" alt="Base station housing" width="24%">
-  <img src="demo/renders/rig.png" alt="Four-box drop rig" width="40%">
-  <img src="demo/renders/dart.png" alt="Dart v8" width="33%">
+  <img src="demo/renders/base.png" alt="Base station housing" width="28%">
+  <img src="demo/renders/rig.png" alt="Four-box drop rig" width="46%">
 </p>
 
 Full CAD (STL, STEP, G-code, aero simulation) lives on `feature/drop-design-v3` — about 175 MB.
