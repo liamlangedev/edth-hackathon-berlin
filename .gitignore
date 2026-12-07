@@ -32,3 +32,7 @@ data/raw/
 .local/
 *.mp4
 *.zip
+
+# Dashboard: locally cached map tiles (see src/dashboard/tools/fetch_tiles.py)
+src/dashboard/tiles/*
+!src/dashboard/tiles/manifest.json

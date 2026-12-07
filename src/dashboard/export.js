@@ -11,7 +11,7 @@
 // Simulated data: every CoT uid and callsign is prefixed "SIM-" so it cannot pass for a real track.
 import { ROLES, RADIO as R } from './config.js';
 import { toGeo, mgrs } from './geo.js';
-import { jamRadius, CLS } from './model.js';
+import { jamRadius, covRadius, CLS } from './model.js';
 
 const xml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
 const r6 = (v) => +v.toFixed(6);
@@ -43,6 +43,7 @@ export function snapshot({ units, ao, cov, cell, jammers, sim }) {
         status: u.status, issue: u.reason || '', battery: u.batt, latency_ms: u.rtt, rssi_dbm: u.rssi, lqi: u.lqi,
         loss_pct: Math.round(u.loss * 10) / 10, hops: Math.max(0, u.via.length - 1), via: u.via, mode: u.mode, band: u.band,
         imu: u.imu, speed_ms: u.spd, heading_deg: u.hdg, fix: u.fix, epe_m: u.epe, last_seen: new Date(u.lastSeen).toISOString(),
+        cov_radius_m: ROLES[u.role].relay ? Math.round(covRadius(u)) : null,   // radius of a good link to a UAV
       };
     }),
     ao: ao.map((p) => ll(p.x, p.y)),
@@ -141,4 +142,13 @@ export function toKML(s) {
 <Folder><name>Coverage (marginal, no link, jammed)</name>${cells}</Folder>
 </Document></kml>
 `;
+}
+
+// ---- mesh picture for the bridge's SAPIENT output (the mapping itself lives in bridge/sapient.py) ----
+export function meshPayload(s, alarms, simOverride) {
+  const { cells, ...coverage } = s.coverage;
+  return {
+    time: s.time, sim: s.sim, sim_override: !!simOverride, units: s.units, ao: s.ao, coverage, jammers: s.jammers,
+    alarms: alarms.filter((a) => a.active).map((a) => ({ key: a.key, sev: a.sev, text: a.text, since: new Date(a.since).toISOString(), unit: (a.target && a.target.unit) || null })),
+  };
 }

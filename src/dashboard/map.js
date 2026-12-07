@@ -5,7 +5,7 @@ import { covRadius, linkBetween, jamRadius, CLS } from './model.js';
 import { toGeo, toLocal } from './geo.js';
 
 const C = {
-  bg: '#090c0d', sector: '#0d1214', grid: 'rgba(255,255,255,0.10)', gridMajor: 'rgba(255,255,255,0.20)', gridFine: 'rgba(255,255,255,0.05)',
+  bg: '#090c0d', sector: '#0d1214', grid: 'rgba(255,255,255,0.055)', gridMajor: 'rgba(255,255,255,0.12)', gridFine: 'rgba(255,255,255,0.03)',
   gridText: '#5d6c70', gridTextHi: '#8a999c', casing: 'rgba(5,8,9,0.6)',
   marginal: [230, 180, 0], gapFill: 'rgba(214,72,60,0.12)', gapLine: 'rgba(232,78,64,0.62)', jamLine: 'rgba(240,60,50,0.85)',
   better: 'rgba(241,244,242,0.9)', worse: 'rgba(240,60,50,0.95)',
@@ -16,14 +16,15 @@ const C = {
 const FONT = '"SF Mono","JetBrains Mono",Menlo,Consolas,monospace';
 
 // Screen padding kept free around the sector in the fitted view (gutters + overlays).
-const PAD = { l: 46, r: 62, t: 62, b: 72 };
+const PAD = { l: 46, r: 62, t: 64, b: 100 };   // gutter, zoom buttons, coverage bar, legend + POS + SIM label
 const GUT = { l: 38, b: 22 };   // grid-label gutters, always on screen (match --gl / --gb in style.css)
 const SYM = 1.3;                // unit symbol scale; 1 = 25 x 17 px frame
 const LBL = 12.5 * SYM + 7;     // label offset to the right of a symbol
 const PICK = 30;                // pick radius [px], sized for touch
 const K_MAX = 0.8;              // closest zoom [px per metre]
 
-export function createMap(canvas, { onView = () => {}, canDblZoom = () => true } = {}) {
+// claimPointer(e): return true to take a pointer gesture (e.g. dragging an AO handle); the map then does not pan.
+export function createMap(canvas, { onView = () => {}, canDblZoom = () => true, claimPointer = () => false } = {}) {
   const ctx = canvas.getContext('2d');
   // View: k = px per metre, (ox, oy) = screen position of the sector's NW corner.
   let W = 0, H = 0, dpr = 1, k = 1, ox = 0, oy = 0, kFit = 1, fitted = true, hatch = null, hatchBase = null, crossHatch = null, stipple = [], last = null;
@@ -64,7 +65,17 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   const calcFit = () => { kFit = Math.min(K_MAX, fitK(bounds)); };
   // Zooming out always reaches a view of the whole sector, however small the AO is.
   const kMin = () => Math.min(kFit, fitK({ x0: Math.min(0, bounds.x0), y0: Math.min(0, bounds.y0), x1: Math.max(S.w, bounds.x1), y1: Math.max(S.h, bounds.y1) })) * 0.5;
-  function setBounds(b, refit) { bounds = b; if (!W) return; calcFit(); if (refit || fitted) fit(); }
+  // The view only refits when asked to. Otherwise it is at most panned so that the new bounds are
+  // on screen (the operator did not ask for a different scale).
+  function setBounds(b, refit) { bounds = b; if (!W) return; calcFit(); if (refit) fit(); else ensureVisible(b); }
+  function ensureVisible(b) {
+    const x0 = sx(b.x0), x1 = sx(b.x1), y0 = sy(b.y1), y1 = sy(b.y0);
+    const L = PAD.l, T = PAD.t, Rt = W - PAD.r, B = H - PAD.b;
+    let dx = 0, dy = 0;
+    if (x1 - x0 <= Rt - L) dx = x0 < L ? L - x0 : x1 > Rt ? Rt - x1 : 0;
+    if (y1 - y0 <= B - T) dy = y0 < T ? T - y0 : y1 > B ? B - y1 : 0;
+    if (dx || dy) { fitted = false; ox += dx; oy += dy; changed(); }
+  }
 
   function resize() {
     const r = canvas.getBoundingClientRect();
@@ -100,6 +111,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
   let drag = null, dragged = false;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    dragged = false;
+    if (claimPointer(e)) return;
     drag = { x: e.clientX, y: e.clientY, ox, oy, moved: false };
     dragged = false;
     canvas.setPointerCapture(e.pointerId);
@@ -122,8 +135,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0018)));
   }, { passive: false });
   canvas.addEventListener('dblclick', (e) => {
-    if (!canDblZoom()) return;
     const r = canvas.getBoundingClientRect();
+    if (!canDblZoom(e.clientX - r.left, e.clientY - r.top)) return;
     zoomAt(e.clientX - r.left, e.clientY - r.top, e.shiftKey ? 0.5 : 2);
   });
   // True once after a pan, so the click that ends a drag is not taken as select/deploy.
@@ -181,7 +194,11 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (drawn) { ctx.fillStyle = `rgba(6,9,10,${night ? IMAGERY.dimNight : IMAGERY.dim})`; ctx.fillRect(0, 0, W, H); }
+    if (drawn) {   // muted and darkened, so the symbols carry the picture
+      ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = `rgba(128,128,128,${IMAGERY.desaturate})`; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = `rgba(6,9,10,${night ? IMAGERY.dimNight : IMAGERY.dim})`; ctx.fillRect(0, 0, W, H);
+    }
   }
   // 'offline' while the most recent tile request failed, 'ok' once one has loaded since, else 'loading'.
   const satStatus = () => (lastFail > lastOk ? 'offline' : lastOk ? 'ok' : 'loading');
@@ -214,33 +231,53 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     else { ctx.fillStyle = C.sector; ctx.fillRect(sx(0), sy(S.h), S.w * k, S.h * k); }
   }
 
-  // Coverage per AO cell: good = no tint, marginal = sparse yellow stipple (denser the weaker the signal),
-  // no link = red hatch, jammed = red cross-hatch on top. Cells are batched per style.
-  // No-link cells that are also without a link in the accepted baseline are neutral (grey hatch);
-  // red is kept for cells that have lost their link since.
+  // A quiet picture at rest: areas are flat, low-contrast fills with one thin outline where the
+  // class changes, not a checkerboard of cells.
+  //   good               nothing
+  //   marginal           faint yellow tint
+  //   no link (baseline) dark veil
+  //   link lost since    red hatch          } the only patterns, because they are the exceptions
+  //   jammed             red cross-hatch    }
   function coverageLayer(cov, preview, baseCls) {
-    const g = cov.grid, cs = g.cell * k, show = preview || cov;
-    const none = new Path2D(), noneBase = new Path2D(), jam = new Path2D(), better = new Path2D(), worse = new Path2D();
-    const marg = [new Path2D(), new Path2D(), new Path2D()];
-    const span = CV.goodMargin - CV.minMargin;
+    const g = cov.grid, c = g.cell, show = preview || cov;
+    const marg = new Path2D(), veil = new Path2D(), lost = new Path2D(), jam = new Path2D(), better = new Path2D(), worse = new Path2D();
+    const edge = new Path2D(), edgeMarg = new Path2D(), edgeLost = new Path2D();
+    const key = (x, y) => Math.round(x / c) * 100003 + Math.round(y / c);
+    const at = new Map();
+    for (let i = 0; i < g.n; i++) at.set(key(g.xs[i], g.ys[i]), i);
+    // 0 no link (baseline), 1 marginal, 2 good, 3 link lost since the baseline
+    const kind = (i) => (show.cls[i] === CLS.NONE ? (baseCls && baseCls[i] !== CLS.NONE ? 3 : 0) : show.cls[i] === CLS.MARGINAL ? 1 : 2);
+    const border = (a, b, x1, y1, x2, y2) => {
+      if (a === b) return;
+      const p = a === 3 || b === 3 ? edgeLost : (a === 0) !== (b === 0) ? edge : edgeMarg;
+      p.moveTo(x1, y1); p.lineTo(x2, y2);
+    };
     for (let i = 0; i < g.n; i++) {
-      const x = sx(g.xs[i]), y = sy(g.ys[i] + g.cell);
-      if (x > W || y > H || x + cs < 0 || y + cs < 0) continue;
-      const c = show.cls[i];
-      if (c === CLS.NONE) (baseCls && baseCls[i] === CLS.NONE ? noneBase : none).rect(x, y, cs, cs);
-      else if (c === CLS.MARGINAL) marg[Math.min(2, Math.floor(((CV.goodMargin - show.margin[i]) / span) * 3))].rect(x, y, cs, cs);
-      if (show.jam[i]) jam.rect(x, y, cs, cs);
-      if (preview && c !== cov.cls[i]) (c > cov.cls[i] ? better : worse).rect(x + 1.5, y + 1.5, cs - 3, cs - 3);
+      // Snapped to whole pixels so neighbouring cells meet without seams.
+      const x0 = Math.round(sx(g.xs[i])), x1 = Math.round(sx(g.xs[i] + c)), y0 = Math.round(sy(g.ys[i] + c)), y1 = Math.round(sy(g.ys[i]));
+      if (x0 > W || y0 > H || x1 < 0 || y1 < 0) continue;
+      const kd = kind(i);
+      (kd === 0 ? veil : kd === 1 ? marg : kd === 3 ? lost : null)?.rect(x0, y0, x1 - x0, y1 - y0);
+      if (show.jam[i]) jam.rect(x0, y0, x1 - x0, y1 - y0);
+      const r = at.get(key(g.xs[i] + c, g.ys[i])), u = at.get(key(g.xs[i], g.ys[i] + c));
+      if (r != null) border(kd, kind(r), x1 + 0.5, y0, x1 + 0.5, y1);
+      if (u != null) border(kd, kind(u), x0, y0 + 0.5, x1, y0 + 0.5);
+      if (preview && show.cls[i] !== cov.cls[i]) (show.cls[i] > cov.cls[i] ? better : worse).rect(x0 + 1.5, y0 + 1.5, x1 - x0 - 3, y1 - y0 - 3);
     }
-    ctx.fillStyle = `rgba(${C.marginal},0.07)`; ctx.fill(marg[2]);   // only the band next to "no link" gets a tint
-    ctx.fillStyle = C.gapFill; ctx.fill(none);
+    ctx.fillStyle = 'rgba(4,6,7,0.40)'; ctx.fill(veil);
+    ctx.fillStyle = `rgba(${C.marginal},0.085)`; ctx.fill(marg);
+    ctx.fillStyle = C.gapFill; ctx.fill(lost);
     // Anchor the patterns to the map, not the screen, so they do not crawl while panning.
     const hx = ((ox % 8) + 8) % 8, hy = ((oy % 8) + 8) % 8;
-    for (const [pat, path] of [[stipple[0], marg[0]], [stipple[1], marg[1]], [stipple[2], marg[2]], [hatchBase, noneBase], [hatch, none], [crossHatch, jam]]) {
+    for (const [pat, path] of [[hatch, lost], [crossHatch, jam]]) {
       ctx.save(); ctx.clip(path); ctx.translate(hx, hy); ctx.fillStyle = pat; ctx.fillRect(-hx, -hy, W + 8, H + 8); ctx.restore();
     }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.stroke(edge);
+    ctx.strokeStyle = `rgba(${C.marginal},0.30)`; ctx.stroke(edgeMarg);
+    ctx.strokeStyle = 'rgba(232,78,64,0.75)'; ctx.stroke(edgeLost);
     // Deploy preview: cells that would get better (white) or worse (red).
-    ctx.lineWidth = 1; ctx.strokeStyle = C.better; ctx.stroke(better); ctx.strokeStyle = C.worse; ctx.stroke(worse);
+    ctx.strokeStyle = C.better; ctx.stroke(better); ctx.strokeStyle = C.worse; ctx.stroke(worse);
   }
 
   function polygon(pts, close) {
@@ -249,7 +286,42 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     if (close) ctx.closePath();
   }
   // Area of operations outline, and the polygon being drawn by the SET AO tool.
+  // AO being edited: outline, square vertex handles, small midpoint handles (drag to insert a
+  // vertex) and a move handle at the centre. Red while the shape is not acceptable.
+  function aoEditLayer(ed) {
+    const col = ed.invalid ? C.bad : C.accent, pts = ed.pts;
+    polygon(pts, true);
+    ctx.fillStyle = ed.invalid ? 'rgba(224,68,58,0.10)' : 'rgba(227,224,210,0.05)'; ctx.fill();
+    ctx.strokeStyle = C.casing; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+    pts.forEach((p, i) => {             // midpoint of the edge after vertex i
+      const q = pts[(i + 1) % pts.length], mx = Math.round((sx(p.x) + sx(q.x)) / 2), my = Math.round((sy(p.y) + sy(q.y)) / 2);
+      ctx.fillStyle = C.halo; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.rect(mx - 5.5, my - 5.5, 11, 11); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(mx - 3, my); ctx.lineTo(mx + 3, my); ctx.moveTo(mx, my - 3); ctx.lineTo(mx, my + 3); ctx.stroke();
+      ctx.globalAlpha = 1;
+    });
+    const c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 });
+    const cx = Math.round(sx(c.x)), cy = Math.round(sy(c.y));
+    ctx.fillStyle = C.halo; ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(cx, cy); ctx.lineTo(cx + dx * 8, cy + dy * 8);
+      ctx.moveTo(cx + dx * 8 - dx * 3 - dy * 3, cy + dy * 8 - dy * 3 - dx * 3); ctx.lineTo(cx + dx * 8, cy + dy * 8); ctx.lineTo(cx + dx * 8 - dx * 3 + dy * 3, cy + dy * 8 - dy * 3 + dx * 3);
+    }
+    ctx.stroke();
+    pts.forEach((p, i) => {
+      const x = Math.round(sx(p.x)), y = Math.round(sy(p.y)), on = i === ed.sel;
+      ctx.fillStyle = on ? col : C.halo; ctx.strokeStyle = col; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.rect(x - 8, y - 8, 16, 16); ctx.fill(); ctx.stroke();
+      if (on) { ctx.strokeStyle = C.halo; ctx.lineWidth = 1; ctx.strokeRect(x - 5.5, y - 5.5, 11, 11); }
+    });
+    if (ed.sel != null && pts[ed.sel]) label(`${ed.sel + 1}/${pts.length}`, sx(pts[ed.sel].x) + 14, sy(pts[ed.sel].y) - 16, col, 12, 'left', true);
+  }
+
   function aoLayer(sc) {
+    if (sc.aoEdit) { aoEditLayer(sc.aoEdit); return; }
     const d = sc.aoDraw;
     if (sc.ao.length >= 3) {
       polygon(sc.ao, true);
@@ -314,7 +386,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     ctx.fillStyle = night ? '#040403' : C.bg; ctx.fillRect(0, 0, GUT.l, H); ctx.fillRect(0, H - GUT.b, W, GUT.b);
     ctx.strokeStyle = '#2a383f'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(GUT.l + 0.5, 0); ctx.lineTo(GUT.l + 0.5, H - GUT.b + 0.5); ctx.lineTo(W, H - GUT.b + 0.5); ctx.stroke();
-    const every = step === 100 ? 1 : k * 1000 >= 30 ? 1 : k * 1000 >= 15 ? 2 : 5;
+    const every = step === 100 ? (k * 100 >= 60 ? 1 : 2) : k * 1000 >= 64 ? 1 : k * 1000 >= 28 ? 2 : 5;
     const txt = (v) => (step === 100 ? String(Math.floor(v / 100) % 1000).padStart(3, '0') : String(Math.floor(v / 1000) % 100).padStart(2, '0'));
     ctx.font = `12px ${FONT}`; ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
@@ -339,7 +411,9 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
     if (sc.layers.links) {
       for (const l of sc.links) {
         const a = sc.byId.get(l.a), b = sc.byId.get(l.b);
-        seg(...P(a), ...P(b), qColor(l.margin), 1, l.margin >= R.goodMargin ? [] : WEAK_DASH, 0.7);
+        // Healthy links stay in the background; a marginal one is what should catch the eye.
+        const ok = l.margin >= R.goodMargin;
+        seg(...P(a), ...P(b), qColor(l.margin), 1, ok ? [] : WEAK_DASH, ok ? 0.3 : 0.9);
       }
     }
     // Lost units: red dashed line from the last relay that heard them.
@@ -354,7 +428,8 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
         const a = sc.byId.get(p.ids[i - 1]), b = sc.byId.get(p.ids[i]);
         if (!a || !b) continue;
         const l = linkBetween(a, b, sc.env);
-        seg(...P(a), ...P(b), qColor(l.margin, true), p.sel ? 2.5 : 1.5, l.margin < R.goodMargin ? WEAK_DASH : sc.meshPrimary ? [] : [2, 5], p.sel ? 1 : 0.85);
+        const ok = l.margin >= R.goodMargin;
+        seg(...P(a), ...P(b), ok && !p.sel ? C.link : qColor(l.margin, true), p.sel ? 2 : ok ? 1 : 1.5, !ok ? WEAK_DASH : sc.meshPrimary ? [] : [2, 5], p.sel ? 1 : ok ? 0.55 : 0.95);
         if (p.sel) label(`${Math.round(l.rssi)}`, (sx(a.x) + sx(b.x)) / 2 + 6, (sy(a.y) + sy(b.y)) / 2 - 8, qColor(l.margin, true), 12, 'left', true);
       }
     }
@@ -420,6 +495,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       });
     }
     fanKey = hovered;
+    for (const it of items) it.detail = it.u.id === sc.selId || (sc.hover && Math.hypot(sc.hover.px - it.x, sc.hover.py - it.y) < PICK);
     // Worst status is drawn last, i.e. on top; the selected unit above everything.
     items.sort((a, b) => (a.u.id === sc.selId) - (b.u.id === sc.selId) || SEVERITY[a.u.status] - SEVERITY[b.u.status]);
     return items;
@@ -427,11 +503,13 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   // Label block: callsign, secondary line (AGL / EST), and a link-status chip
   // (filled = new, outline = acknowledged), the same language as the unit list.
-  function blockOf(u) {
+  // Only the callsign at rest; height / position estimate are added for the selected or hovered
+  // unit, and a status chip whenever there is an issue.
+  function blockOf(u, detail) {
     const lost = u.status === 'LOST', stale = u.status === 'STALE';
     const lines = [{ t: u.id, size: 13, col: lost ? C.bad : u.status === 'DEGRADED' ? C.warn : C.text }];
     const sub = stale ? 'NO DATA' : u.fix === 'MESH' && !lost ? `EST \u00b1${u.epe}m` : (u.role === 'UAV' || u.role === 'BALLOON') && !lost ? `${u.alt}m AGL` : '';
-    if (sub) lines.push({ t: sub, size: 12, col: '#a3b0b2' });
+    if (sub && (detail || stale)) lines.push({ t: sub, size: 12, col: '#a3b0b2' });
     if (lost || u.status === 'DEGRADED') lines.push({ t: lost ? 'LOST' : u.reason, size: 12, chip: lost ? C.bad : C.warn, known: u.known });
     let w = 0;
     for (const l of lines) { ctx.font = `${l.size}px ${FONT}`; l.w = ctx.measureText(l.t).width + (l.chip ? 8 : 0); w = Math.max(w, l.w); }
@@ -457,7 +535,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       // A collapsed pile gets one label ("3 UNITS" + its worst status); members are named when fanned out.
       if (it.pile && it.pile.labelled) { it.label = null; continue; }
       if (it.pile) it.pile.labelled = true;
-      const b = it.pile ? pileBlock(it.pile) : blockOf(it.u), own = items.indexOf(it), gap = 7;
+      const b = it.pile ? pileBlock(it.pile) : blockOf(it.u, it.detail), own = items.indexOf(it), gap = 7;
       const cand = [];
       for (const far of [0, 26, 52]) {
         const dx = HW + gap + far, dy = HH + 5 + far;
@@ -483,7 +561,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       const lx = Math.max(x, Math.min(x + b.w, it.x)), ly = Math.max(y, Math.min(y + b.h, it.y));
       seg(it.x, it.y, lx, ly, C.text, 1, [], 0.7);
     }
-    ctx.fillStyle = 'rgba(9,12,13,0.86)'; ctx.fillRect(Math.round(x), Math.round(y), b.w, b.h);
+    ctx.fillStyle = 'rgba(9,12,13,0.72)'; ctx.fillRect(Math.round(x), Math.round(y), b.w, b.h);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     b.lines.forEach((l, i) => {
       const ly = Math.round(y) + 9 + i * 16;
@@ -561,6 +639,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
       ctx.setLineDash([]);
       symbol(u, px, py, { planned: true });
       label(`${u.id} PLAN`, px + LBL, py - 7, C.accent, 13, 'left', true);
+      if (d.delta) label(d.delta, px + LBL, py + 10, d.delta[0] === '+' ? C.path : d.delta[0] === '\u00b1' ? C.text : C.bad, 12, 'left', true);
     } else {
       ctx.strokeStyle = C.accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(px - 9, py); ctx.lineTo(px + 9, py); ctx.moveTo(px, py - 9); ctx.lineTo(px, py + 9); ctx.stroke();
@@ -596,7 +675,7 @@ export function createMap(canvas, { onView = () => {}, canDblZoom = () => true }
 
   resize();
   return {
-    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds, setTileSource,
+    render, toWorld, pick, resize, fit, panBy, zoomBy, centerOn, consumeDrag, setBounds, setTileSource, ensureVisible,
     toScreen: (x, y) => ({ x: sx(x), y: sy(y) }),
     scale: () => k, gridStep, zoom: () => k / kFit, satStatus,
     debugPlaced: () => placed.map((p) => ({ id: p.u.id, x: p.x, y: p.y, fan: p.fan })),
