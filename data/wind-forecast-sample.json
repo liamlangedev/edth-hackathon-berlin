@@ -1,0 +1,167 @@
+{
+ "provenance": {
+  "source": "open-meteo",
+  "endpoint": "https://api.open-meteo.com/v1/forecast",
+  "model": "icon_eu",
+  "retrievedAt": "2026-11-28T04:22:10.408661+00:00",
+  "note": "Recorded public forecast sample for offline model tests. It is model output, not a measurement."
+ },
+ "latitude": 52.5,
+ "longitude": 13.4375,
+ "elevation": 38.0,
+ "hourly_units": {
+  "time": "iso8601",
+  "wind_speed_1000hPa": "km/h",
+  "wind_direction_1000hPa": "\u00b0",
+  "geopotential_height_1000hPa": "m",
+  "wind_speed_925hPa": "km/h",
+  "wind_direction_925hPa": "\u00b0",
+  "geopotential_height_925hPa": "m",
+  "wind_speed_850hPa": "km/h",
+  "wind_direction_850hPa": "\u00b0",
+  "geopotential_height_850hPa": "m",
+  "wind_speed_700hPa": "km/h",
+  "wind_direction_700hPa": "\u00b0",
+  "geopotential_height_700hPa": "m",
+  "wind_speed_500hPa": "km/h",
+  "wind_direction_500hPa": "\u00b0",
+  "geopotential_height_500hPa": "m"
+ },
+ "levels": [
+  1000,
+  925,
+  850,
+  700,
+  500
+ ],
+ "hourly": {
+  "time": [
+   "2026-11-28T00:00",
+   "2026-11-28T01:00",
+   "2026-11-28T02:00",
+   "2026-11-28T03:00",
+   "2026-11-28T04:00",
+   "2026-11-28T05:00"
+  ],
+  "wind_speed_1000hPa": [
+   25.5,
+   22.2,
+   20.5,
+   24.2,
+   23.5,
+   26.4
+  ],
+  "wind_direction_1000hPa": [
+   112,
+   107,
+   90,
+   86,
+   95,
+   101
+  ],
+  "geopotential_height_1000hPa": [
+   269.0,
+   271.0,
+   272.0,
+   273.0,
+   277.0,
+   282.0
+  ],
+  "wind_speed_925hPa": [
+   36.1,
+   36.9,
+   33.0,
+   26.2,
+   26.3,
+   29.1
+  ],
+  "wind_direction_925hPa": [
+   107,
+   106,
+   106,
+   111,
+   109,
+   110
+  ],
+  "geopotential_height_925hPa": [
+   882.0,
+   885.0,
+   887.0,
+   888.0,
+   892.0,
+   896.0
+  ],
+  "wind_speed_850hPa": [
+   31.5,
+   32.3,
+   32.7,
+   38.1,
+   40.9,
+   42.7
+  ],
+  "wind_direction_850hPa": [
+   104,
+   103,
+   103,
+   105,
+   109,
+   112
+  ],
+  "geopotential_height_850hPa": [
+   1544.0,
+   1547.0,
+   1549.0,
+   1551.0,
+   1555.0,
+   1560.0
+  ],
+  "wind_speed_700hPa": [
+   50.5,
+   48.7,
+   46.8,
+   45.4,
+   44.1,
+   43.5
+  ],
+  "wind_direction_700hPa": [
+   96,
+   96,
+   95,
+   94,
+   92,
+   89
+  ],
+  "geopotential_height_700hPa": [
+   3069.0,
+   3073.0,
+   3076.0,
+   3078.0,
+   3083.0,
+   3087.0
+  ],
+  "wind_speed_500hPa": [
+   44.5,
+   44.0,
+   39.6,
+   37.6,
+   37.2,
+   36.0
+  ],
+  "wind_direction_500hPa": [
+   76,
+   79,
+   76,
+   73,
+   69,
+   64
+  ],
+  "geopotential_height_500hPa": [
+   5593.0,
+   5599.0,
+   5603.0,
+   5607.0,
+   5612.0,
+   5618.0
+  ]
+ }
+}

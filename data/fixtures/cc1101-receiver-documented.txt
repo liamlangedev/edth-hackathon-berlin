@@ -1,0 +1,4 @@
+CC1101 receiver ready. Waiting...
+Got from node 1  #64  value=67  RSSI=-67.50 dBm  LQI=14   received=50 lost=0 crcErr=0
+Packet damaged (CRC error)
+Radio start failed, code -2
