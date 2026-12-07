@@ -1,5 +1,7 @@
 # Aktuelle Produktidee und offene Entscheidungen
 
+> **Nachtrag 7. Dezember 2026:** `main` ist inzwischen der Zusammenschluss aus `fusion-all2`, `feature/dashboard-ui`, `pitch/deck` und `feature/433mhz-sound-ack`. Die Einordnung von `main` unten beschreibt den Stand vom 28. November 2026 und bleibt als Verlauf stehen.
+
 Stand 28. November 2026. Grundlage ist die Klarstellung des Projektbeteiligten in der Repo-Review-Unterhaltung. Die technische Machbarkeit und die Annahmen zum Bedarf sind offen. Die Mentorenbewertung steht aus.
 
 ## Ziel

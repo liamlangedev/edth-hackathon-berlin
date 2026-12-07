@@ -1,5 +1,7 @@
 # Branch and PR cleanup map
 
+> **Nachtrag 7. Dezember 2026:** `main` enthält jetzt `fusion-all2`, `feature/dashboard-ui`, `pitch/deck` und `feature/433mhz-sound-ack`. Diese Karte bleibt der historische Snapshot vom 28. November 2026; Branch-Liste und Empfehlungen sind davor zu lesen.
+
 **Aktuelle Einordnung vom 28. November 2026.** `main` bei `682333d` ist der alte Gerüststand. [product-direction.md](product-direction.md) beschreibt die aktuelle Produktidee. Die folgende Bestandsaufnahme ist historisch und enthält den späteren Integrationsbranch `integration/all` bei `64ab306` und PR #4 noch nicht.
 
 **Snapshot checked:** 2026-11-28 via `git fetch --all --prune`, `gh pr list --state all`, and remote branch listing. Re-check before merging; this map is a snapshot, not permission to delete or merge another person's branch.
